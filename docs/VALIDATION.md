@@ -1,5 +1,63 @@
 # Validation
 
+## 0.9.2 validation contract
+
+Local `make release-check` passed end to end: 2,592,747 offline checks,
+all eleven actual bundles, five rendering aspect ratios, both 66-cycle source-linked
+Options passes, 440 helper checks and the standalone scaffold. All 26 installer
+fixtures and installation-document consistency checks passed. Independent code review
+found no remaining blockers after fixing field-editor routing and expanding recovery,
+status and ownership coverage. Both packs passed exact-content, checksum, DMG/ZIP,
+identity, version, architecture, signature and disposable installer/update checks.
+No verification installed savers on the maintainer account. Pushed CI and CodeQL
+must pass before tagging; the release workflow repeats security and package gates.
+
+Run `make test-options` first. It compiles production sources without optimization,
+uses isolated preferences and temporary archives, and exercises migration/recovery,
+session actions, semantic control lookups, compact layouts, keyboard dismissal and
+color panels. `build/focused/options-tests --broken-lookup` intentionally exits 1
+with a saver/control diagnostic; CI checks that behavior before the full native job.
+Suite progress is unbuffered, and crash reports are printed only on failed CI runs.
+
+The final focused run passed 12,995 checks in 24.80 seconds locally, including
+1,097 native Options behavioral checks. The initial smaller run took 18.73 seconds. For comparison, 0.9.1 CI run 39047045541 spent 26m53s in its full native
+job. These are different hosts/workloads, not a compiler speed benchmark; the early
+job provides settings feedback without waiting for eleven optimized saver builds.
+The final release still rebuilds all bundles and verifies both packages without caches.
+
+`Scripts/test.sh` includes a short deterministic resource soak. After building the
+focused runner, `build/focused/options-tests --soak` runs 60 cycles (`make test-soak` builds it first). It records
+per-variant warm envelopes for layers, painting bytes and queued work, checks reuse
+and inactive-time behavior, and alternates scene ownership. Existing vector/loader
+tests cover cancellation and callbacks after stop/new requests. Actual-bundle smoke
+loads principal classes and checks start/stop and clipped/Retina geometry. The separate
+source-linked PreviewHost exercises attached Options removal, Escape and both 66-cycle
+host passes.
+The 60-cycle run passed with 1,395 layers in each sampled Bloom variant,
+5,743,872–8,028,160 cached painting bytes and zero queued jobs after preparation.
+All 60 scene switches and 60 Options controllers/windows released their owners.
+Preparation is drained at fixed simulated time before comparing envelopes because
+its per-frame CPU time slice varies with machine load. Resource bounds are not GPU,
+energy or whole-process-memory claims.
+
+Compatibility and manual acceptance for this patch:
+
+| Scenario | Environment / host | Evidence / status |
+| --- | --- | --- |
+| Options normal/compact, pending invalid seeds, Escape, Return, focus loops, color panel | Local AppKit tests, macOS 27.0.1 / Swift 6.4, Apple Silicon | Passed; automated, isolated preferences |
+| Light City Drift and dark Bloom, longest map-style title, seed validation, native Escape/Return, Tab/Shift-Tab | Disposable native app using production panels and isolated preferences | Sampled visual/keyboard checks passed; OS keyboard-navigation policy retained |
+| Visible-sheet resize while editing, retained control/editor identity | Synthetic usable heights in native AppKit | Automated; physical cross-display dragging remains untested |
+| 1x/2x rendering and scale changes | Offline source-linked renderer tests | Passed locally; repeated in the release gate |
+| Oversized/clipped viewports, bundle load and start/stop | PreviewHost actual bundles | Passed locally; repeated in the release gate |
+| Sheet removal, attached Escape restoration, 66 cycles with native callbacks and fallback timer | Source-linked PreviewHost | Passed locally; repeated in the release gate |
+| Full production build/package, CodeQL/security | macOS 15 runner; Xcode 16.4 was verified historically, current version comes from CI logs | Required before tagging; release repeats gates |
+| VoiceOver speech, physical 1x/2x display move, System Settings keyboard behavior | Actual saver host | Untested; accepted patch limitation, no claim of hardware/VoiceOver certification |
+| Minimum OS 14.6, clean-Mac install, account-dependent generation | Real hardware / account | Untested this patch; deployment target is not test evidence |
+| Signing | Local and CI package verification | Ad-hoc signing; not notarized. Trusted distribution is out of scope; optional scaffolding retained |
+
+Historical sections below describe their release's checks, not current bundle counts
+or substitutes for the gates above.
+
 ## 0.9.1 release preparation
 
 - `make release-check` passed. The follow-up test-harness correction passed
@@ -564,7 +622,7 @@ is intentionally soft. GPU energy and multi-hour thermal behavior are not benchm
   secrets were available. The optional credentialed workflow is prepared but cannot
   be end-to-end notarization-tested without those credentials.
 - Traditional map mode uses OpenStreetMap, a best-effort public service. Empty tile
-  caches need connectivity for detailed imagery; the default three-city vector mode is offline;
+  caches need connectivity for detailed imagery; the optional three-city line mode is offline; the default online vector mode uses bundled fallback;
   failures remain quiet and retry on a later city visit rather than repeatedly nagging
   or polling. Each saver instance chooses its own city on multi-display systems.
 - The minimum supported OS has not been manually exercised on local hardware.

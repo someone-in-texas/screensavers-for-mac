@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2
+
+- Recover damaged settings field by field, retaining unrelated choices and existing migration behavior.
+- Make Escape restore opening settings and close Options; disable Revert Changes when no saved setting has changed.
+- Preserve pending edits during Options display resizing and keep validation focus reachable in compact sheets.
+- Share session rules and seed validation, with typed bindings in Bloom and Commonplace.
+- Clarify City Drift bundled fallback and Commonplace starter versus saved notebook status.
+- Report installed, upgraded, reinstalled, or replaced bundle versions after successful standard and AI installer transactions.
+- Add an early settings/Options CI gate and deterministic resource soak coverage; refresh architecture and compatibility evidence.
+
 ## 0.9.1
 
 - Show readable values for every Options slider and explain less familiar controls.

@@ -240,6 +240,7 @@ Use current Xcode or Apple’s Command Line Tools on an Apple Silicon Mac.
 git clone https://github.com/someone-in-texas/screensavers-for-mac.git
 cd screensavers-for-mac
 make build       # eleven .saver bundles, PreviewHost.app and the helper in build/products
+make test-options # fast settings and native Options checks, no bundle build
 make test        # deterministic offline tests, bundle loading, and renderer checks
 make preview     # switch savers, configure, resize, or save a frame
 Scripts/build-preview.sh # build only PreviewHost.app

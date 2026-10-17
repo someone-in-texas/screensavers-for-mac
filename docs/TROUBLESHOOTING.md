@@ -27,7 +27,7 @@ it. Logging out and back in reloads the legacy saver host too.
 Options apply and save changes as controls are committed. On smaller displays,
 settings scroll while Done, Restore Defaults, and Revert Changes remain visible. **Revert Changes** restores the settings
 from when that sheet was opened, including after **Restore Defaults**. **Done** keeps
-your changes; reopening Options begins a new revert point. This changes only saver
+your changes. **Escape** restores opening settings and closes, including when text is still being edited. Revert Changes is disabled when saved settings match the opening snapshot. Reopening Options begins a new revert point. This changes only saver
 preferences, not cached maps, notebook archives, or account setup.
 
 Seeded savers let you enter an unsigned whole-number seed or choose a new one.
@@ -41,3 +41,18 @@ Each Options sheet shows the loaded version. **Copy Support Info** copies the sa
 name, loaded version, macOS version, and the size and scale of the display hosting
 Options. Include this text and a description of the problem in a bug report. It
 contains no account information, interests, notebook content, or filesystem paths.
+
+
+City Drift's `*` marks bundled Paris, Boston or Tokyo map data. Online styles can
+show cached maps or the bundled fallback while a complete online viewport is
+unavailable; the star does not label cached online maps. Offline line mode always
+uses the bundled cities. Opening Options never refreshes maps.
+
+Commonplace Options reports starter-only playback when no valid local saved days
+are available, or the latest valid saved day. Corrupt entries are excluded. Account,
+generation and archive-management actions remain in the separate helper.
+
+Installers print old and new bundle versions after every replacement succeeds.
+A missing or malformed old version is shown as `unknown`; an unrelated bundle
+identity is still rejected. Failed replacements roll back without success summaries.
+The standard and AI packs retain independent destinations and user preferences.

@@ -22,7 +22,7 @@ bandwidth without continuously repainting the surface. There is no fixed screen 
 
 `SaverScene` defines start, stop, apply settings, reference drawing and optional layer presentation. The wrapper has
 one level of subclassing, with scene behavior implemented through composition.
-`PreviewHost` links these sources directly, and smoke mode additionally loads all nine
+`PreviewHost` links these sources directly, and smoke mode additionally loads all eleven
 built bundles to validate their metadata and Objective-C entry points.
 
 ## Time and World Clock Room
@@ -49,10 +49,12 @@ Only vector hand transforms and the gently moving camera change per frame. Floor
 - `com.someoneintexas.screensavers.lattice`
 - `com.someoneintexas.screensavers.strawberryfieldsforever`
 - `com.someoneintexas.screensavers.goodresearchtakestime`
+- `com.someoneintexas.screensavers.yearsinbloom`
+- `com.someoneintexas.screensavers.commonplace`
 
 The v2 settings record expands camera speed from 0–2 to 0–16, defaulting to 6.
 Legacy speeds are multiplied by six once, preserving zero and other appearance
-preferences. Reset clears both versions. A versioned Codable record validates values and falls back to defaults when corrupt.
+preferences. Reset clears both versions. A versioned Codable record recovers missing, null, wrong-type, overflow and unknown enum fields independently. Colors recover each channel with the owning color default; malformed groups use that group default. Valid neighboring values, explicit false and zero remain intact. Reading a damaged v2 record does not rewrite it. The existing one-time v1 migration still persists v2; absent/null map-source versions migrate legacy line mode, while malformed present versions preserve an explicit mode.
 AppKit color wells, sliders, checkboxes and a palette popup save immediately and
 update the open preview. Reset removes only appearance settings, preserving recent
 cities. Each saver instance owns its scene and settings UI. Cross-process changes
@@ -153,7 +155,7 @@ universal release using the same source and bundle metadata.
 The build makes optimized binaries, then ad-hoc signs them. Packaging stages copies,
 optionally re-signs with Developer ID, creates a DMG, optionally notarizes/staples it,
 creates a ZIP and hashes the deliverables. Verification mounts the DMG, expands the
-ZIP and checks all nine bundles. Release Actions build the exact version tag and publish
+ZIP and checks all eleven savers across separate packs: ten standard savers, or Commonplace plus the optional helper in the AI pack. Neither pack contains the public installer. Release Actions build the exact version tag and publish
 only after tests and package verification pass. Ordinary CI needs no signing secrets.
 
 ## Configuration lifecycle
@@ -162,8 +164,18 @@ only after tests and package verification pass. Ordinary CI needs no signing sec
 property queries, including while a sheet is open, return the same window. Controls
 refresh from persistence only when hidden and detached. Done deactivates color wells,
 ends the parent sheet (or standalone modal session), and orders the window out.
-New optional settings decode with defaults so older records keep color/speed choices.
-PreviewHost’s launch smoke test performs 54 real open/Done/reopen cycles across all nine
+Escape ends pending editing, restores the opening snapshot, publishes it, and closes.
+Both panel families share `OptionsSession` reset/revert/commit rules; persistence and
+Commonplace's setup-gated helper bridge remain explicit. Revert is disabled when
+saved settings equal the snapshot. Typed key-path bindings are piloted in Bloom and
+Commonplace; the larger legacy panel keeps guarded enum indices and semantic IDs.
+`ConfigurationSeed` owns the UInt64 parsing and validation contract.
+
+A permanent body scroll view resizes in place as usable display geometry changes;
+controls and active field editors survive the transition. Action buttons remain in
+a fixed footer. Native focus loops are recalculated without repopulating settings.
+The broader physical mixed-display and VoiceOver matrix remains manual coverage.
+PreviewHost’s launch smoke test performs 66 real open/Done/reopen cycles across all eleven
 savers and asserts window identity and dismissal. Actual System Settings behavior
 still requires a manual check on each supported macOS version.
 
