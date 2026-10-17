@@ -107,3 +107,21 @@ struct BloomCalendar {
         wind = weatherScale * (0.2 + storm*0.8)
     }
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension BloomSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        plant = (try? c.decode(BloomPlant.self, forKey: .plant)) ?? plant
+        layout = (try? c.decode(BloomLayout.self, forKey: .layout)) ?? layout
+        palette = (try? c.decode(BloomPalette.self, forKey: .palette)) ?? palette
+        pace = (try? c.decode(BloomPace.self, forKey: .pace)) ?? pace
+        weather = (try? c.decode(BloomWeather.self, forKey: .weather)) ?? weather
+        texture = (try? c.decode(BloomTexture.self, forKey: .texture)) ?? texture
+        emphasis = (try? c.decode(BloomSeason.self, forKey: .emphasis)) ?? emphasis
+        seed = (try? c.decode(UInt64.self, forKey: .seed)) ?? seed
+        fixedSeedEnabled = (try? c.decode(Bool.self, forKey: .fixedSeedEnabled)) ?? fixedSeedEnabled
+        illustration = (try? c.decode(BloomArtSettings.self, forKey: .illustration)) ?? illustration
+    }
+}

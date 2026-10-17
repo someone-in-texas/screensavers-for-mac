@@ -42,46 +42,8 @@ final class MockTransport: TileTransport {
     }
 }
 
-// Settings: defaults, persistent round-trip, corruption, range validation, distinct modules.
-let suiteA = "screensavers.tests.a.\(UUID().uuidString)"
-let suiteB = "screensavers.tests.b.\(UUID().uuidString)"
-let defaultsA = UserDefaults(suiteName: suiteA)!, defaultsB = UserDefaults(suiteName: suiteB)!
-defer { defaultsA.removePersistentDomain(forName: suiteA); defaultsB.removePersistentDomain(forName: suiteB) }
-let a = SettingsStore(.worldClockRoom, defaults: defaultsA), b = SettingsStore(.cityDrift, defaults: defaultsB)
-expect(a.value == SaverSettings(), "default settings")
-var value = a.value; value.speed = 1.7; value.palette = .blueprint; value.floor = RGB(0.1, 0.2, 0.3)
-a.value = value
-expect(SettingsStore(.worldClockRoom, defaults: UserDefaults(suiteName: suiteA)!).value == value, "persistent round-trip")
-expect(b.value == SaverSettings(), "settings are isolated")
-expect(SaverKind.worldClockRoom.identifier != SaverKind.cityDrift.identifier, "unique production domains")
-value.speed = .infinity; value.density = -500; value.floor = RGB(-1, 8, 3)
-expect(value.sanitized().speed == 6 && value.sanitized().density == 0.7 && value.sanitized().floor == SaverSettings().floor, "sanitize invalid settings")
-defaultsA.set(Data("invalid".utf8), forKey: "settings.v2"); expect(a.value == SaverSettings(), "corrupt settings fallback")
-a.value = value.sanitized(); a.reset(); expect(a.value == SaverSettings(), "reset defaults")
-
-// Upgrade existing appearance preferences once, including an explicitly paused camera.
-var legacy = SaverSettings(); legacy.speed = 1.5; legacy.palette = .terminal
-try! defaultsA.set(JSONEncoder().encode(legacy), forKey: "settings.v1")
-expect(a.value.speed == 9 && a.value.palette == .terminal, "legacy motion upgrade preserves appearance")
-expect(a.value.speed == 9, "migration is not applied twice")
-a.reset(); legacy.speed = 0
-try! defaultsA.set(JSONEncoder().encode(legacy), forKey: "settings.v1")
-expect(a.value.speed == 0, "migration preserves pause")
-a.reset()
-expect(SaverSettings().speed == 6 && SaverSettings.maximumSpeed == 16, "new motion defaults and range")
-
-// Adding map detail settings must not erase an older installation's preferences.
-let olderJSON = Data(#"{"speed":8.5,"palette":"blueprint","vignette":true,"labels":false}"#.utf8)
-defaultsA.set(olderJSON, forKey: "settings.v2")
-expect(a.value.speed == 8.5 && a.value.palette == .blueprint && a.value.vignette && !a.value.labels, "old appearance settings survive added detail fields")
-expect(a.value.mapStyle == .online && !a.value.streetLabels && a.value.water && !a.value.pointsOfInterest && !a.value.parks, "missing water preference gets the new default without losing appearance")
-var savedWater = a.value; savedWater.water = false; a.value = savedWater
-expect(!a.value.water, "explicit disabled water preference survives upgrade")
-var details = a.value; details.streetLabels = true; details.water = true; details.pointsOfInterest = true; details.parks = true; details.mapStyle = .traditional
-a.value = details
-expect(a.value == details, "all map detail preferences persist")
-a.reset()
-expect(!a.value.vignette && a.value.mapStyle == .online, "reset returns to default map appearance")
+runSettingsRecoveryTests()
+runFieldRecoveryTests()
 
 // Wall time and DST use Calendar + IANA zones, not a table of offsets.
 expect(ClockCity.all.count == 20, "clock catalog size")
@@ -616,6 +578,8 @@ print("Running fine art tests")
 runFineArtTests()
 print("Running new saver tests")
 runNewSaverTests()
+print("Running bounded resource soak")
+runResourceSoakTests()
 print("Running Options UI tests")
 runConfigurationTests()
 print("\(checks) checks, \(failures) failures (no live network requests).")

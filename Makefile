@@ -25,3 +25,11 @@ ai-helper:
 	./Scripts/build-ai-helper.sh
 test-ai-helper:
 	./Scripts/test-ai-helper.sh
+
+.PHONY: test-options
+test-options:
+	./Scripts/test-options.sh
+
+.PHONY: test-soak
+test-soak: test-options
+	build/focused/options-tests --soak

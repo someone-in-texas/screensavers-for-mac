@@ -3,25 +3,29 @@ final class CommonplaceConfiguration: NotebookConfiguration {
     private var sourcesWindow: NSWindow?
     var archive: CommonplaceArchive?
     override func populate() {
-        let s = store.value.commonplace
-        choice("Theme",value:s.theme,titles:CommonplaceTheme.allCases.map(\.title)) { $0.commonplace.theme = $1 }
-        choice("Pace",value:s.pace) { $0.commonplace.pace = $1 }
-        choice("Page density",value:s.density) { $0.commonplace.density = $1 }
-        toggle("Original writing",value:s.originalWriting) { $0.commonplace.originalWriting = $1 }
-        toggle("Historical images",value:s.historicalImages) { $0.commonplace.historicalImages = $1 }
-        toggle("Sketches & diagrams",value:s.diagrams) { $0.commonplace.diagrams = $1 }
-        toggle("Verified quotations",value:s.quotations) { $0.commonplace.quotations = $1 }
-        let interests = NSTextField(string:s.interests.joined(separator:", "))
-        row("Interests",control:interests) { [weak self] c in
+        choice("Theme",id:"commonplaceTheme",key:\.commonplace.theme,titles:CommonplaceTheme.allCases.map(\.title))
+        choice("Pace",id:"commonplacePace",key:\.commonplace.pace)
+        choice("Page density",id:"commonplaceDensity",key:\.commonplace.density)
+        toggle("Original writing",id:"commonplaceOriginalWriting",key:\.commonplace.originalWriting)
+        toggle("Historical images",id:"commonplaceHistoricalImages",key:\.commonplace.historicalImages)
+        toggle("Sketches & diagrams",id:"commonplaceDiagrams",key:\.commonplace.diagrams)
+        toggle("Verified quotations",id:"commonplaceQuotations",key:\.commonplace.quotations)
+        let interests = NSTextField(string:store.value.commonplace.interests.joined(separator:", "))
+        row("Interests",id:"interests",control:interests) { [weak self] c in
             guard let self,let field = c as? NSTextField else { return };var value = self.store.value
             value.commonplace.interests = field.stringValue.components(separatedBy:",").map { $0.trimmingCharacters(in:.whitespacesAndNewlines) };self.store.value = value;self.changed(value)
         }
         let setup = NSButton(title:"Set Up ChatGPT…",target:nil,action:nil)
-        row("AI notebook",control:setup) { [weak self] _ in self?.activateHelper() }
+        row("AI notebook",id:"setup",control:setup) { [weak self] _ in self?.activateHelper() }
         let sources = NSButton(title:"View Sources & Credits…",target:nil,action:nil)
-        row("Archive",control:sources) { [weak self] _ in self?.showSources() }
-        let days = archive?.load() ?? [], last = days.last?.date ?? "starter notebook"
-        note("Latest saved day: \(last). Playback is offline. The helper adds new days using your ChatGPT account only after explicit setup.",height:52)
+        row("Archive",id:"sources",control:sources) { [weak self] _ in self?.showSources() }
+        let days = archive?.load() ?? []
+        note(Self.playbackStatus(days: days),height:52)
+    }
+    static func playbackStatus(days: [CommonplaceDay]) -> String {
+        let status = days.map(\.date).max().map { "Saved notebook days available. Latest saved day: \($0)." }
+            ?? "Starter notebook only. No valid saved days are available."
+        return status + " Playback is offline. Set up the separate helper to add new days."
     }
     override func settingsDidChange() {
         guard let archive else { return }

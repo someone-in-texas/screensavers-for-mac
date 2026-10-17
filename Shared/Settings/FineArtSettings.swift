@@ -70,3 +70,33 @@ struct StrawberryFineSettings: Codable, Equatable {
     var literalness = FormLiteralness.suggestive
     var signal = PrintSignal.subtle
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension ResearchFineSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        palette = (try? c.decode(ResearchGround.self, forKey: .palette)) ?? palette
+        drawing = (try? c.decode(ResearchDrawing.self, forKey: .drawing)) ?? drawing
+        line = (try? c.decode(PrintLine.self, forKey: .line)) ?? line
+        chair = (try? c.decode(ChairMotion.self, forKey: .chair)) ?? chair
+        pace = (try? c.decode(PrintPace.self, forKey: .pace)) ?? pace
+        density = (try? c.decode(PrintDensity.self, forKey: .density)) ?? density
+        composition = (try? c.decode(ResearchComposition.self, forKey: .composition)) ?? composition
+    }
+}
+
+// Missing, malformed and unknown future fields recover independently.
+extension StrawberryFineSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        palette = (try? c.decode(StrawberryGround.self, forKey: .palette)) ?? palette
+        composition = (try? c.decode(StrawberryComposition.self, forKey: .composition)) ?? composition
+        blend = (try? c.decode(RootBlend.self, forKey: .blend)) ?? blend
+        motion = (try? c.decode(PrintMotion.self, forKey: .motion)) ?? motion
+        texture = (try? c.decode(PrintTexture.self, forKey: .texture)) ?? texture
+        literalness = (try? c.decode(FormLiteralness.self, forKey: .literalness)) ?? literalness
+        signal = (try? c.decode(PrintSignal.self, forKey: .signal)) ?? signal
+    }
+}

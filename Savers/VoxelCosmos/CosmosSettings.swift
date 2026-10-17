@@ -78,3 +78,23 @@ struct CosmosSettings: Codable, Equatable {
         return s
     }
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension CosmosSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        storedComposition = (try? c.decode(CosmosComposition.self, forKey: .storedComposition)) ?? storedComposition
+        view = (try? c.decode(CosmosView.self, forKey: .view)) ?? view
+        background = (try? c.decode(CosmosBackground.self, forKey: .background)) ?? background
+        angle = (try? c.decode(CosmosAngle.self, forKey: .angle)) ?? angle
+        secondsPerView = (try? c.decode(Double.self, forKey: .secondsPerView)) ?? secondsPerView
+        speed = (try? c.decode(Double.self, forKey: .speed)) ?? speed
+        pixelSize = (try? c.decode(Double.self, forKey: .pixelSize)) ?? pixelSize
+        glow = (try? c.decode(Double.self, forKey: .glow)) ?? glow
+        starDensity = (try? c.decode(Double.self, forKey: .starDensity)) ?? starDensity
+        orbits = (try? c.decode(Bool.self, forKey: .orbits)) ?? orbits
+        labels = (try? c.decode(Bool.self, forKey: .labels)) ?? labels
+        asteroids = (try? c.decode(Bool.self, forKey: .asteroids)) ?? asteroids
+    }
+}

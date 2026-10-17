@@ -14,7 +14,23 @@ jobs:
       contents: read
       security-events: write # Upload CodeQL analysis; no release-write access.
     uses: ./.github/workflows/security.yml
+  options:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Focused settings and Options regressions
+        run: make test-options
+      - name: Verify missing-control diagnostics fail safely
+        run: |
+          if build/focused/options-tests --broken-lookup > build/focused/broken-lookup.log 2>&1; then
+            exit 1
+          fi
+          grep 'fixture saver: missing intentionally-missing control' build/focused/broken-lookup.log
   native:
+    needs: options
     runs-on: macos-15
     # Eleven independently compiled bundles plus render/lifecycle/package checks.
     timeout-minutes: 40

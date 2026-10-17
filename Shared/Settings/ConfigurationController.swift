@@ -14,6 +14,11 @@ final class PickerColorWell: NSColorWell {
 
 final class ConfigurationWindow: NSWindow {
     var revealAlternate: (() -> Void)?
+    var revertAndClose: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { revertAndClose?() }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { revertAndClose?() } else { super.keyDown(with: event) }
+    }
     override func flagsChanged(with event: NSEvent) {
         if event.modifierFlags.contains(.option) { revealAlternate?() }
         super.flagsChanged(with:event)
@@ -24,13 +29,15 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
     private let store: SettingsStore
     private let changed: (SaverSettings) -> Void
     private let preferredContentHeight: CGFloat
-    private var openingSettings: SaverSettings
+    private var session: OptionsSession
+    private var layoutObserver: ConfigurationLayoutObserver?
+    private weak var revertButton: NSButton?
     private let seedKeys = ["dappleSeed", "flourishSeed", "latticeSeed", "strawberrySeed", "researchSeed"]
     private var revealLore = false
     private var controls: [String: NSControl] = [:]
     init(store: SettingsStore, changed: @escaping (SaverSettings) -> Void) {
         self.store = store; self.changed = changed
-        openingSettings = store.value
+        session = OptionsSession(store.value)
         preferredContentHeight = 45 + (store.kind == .worldClockRoom ? 400 : (store.kind == .dapple || store.kind == .flourish || store.kind == .lattice || store.kind == .strawberryFieldsForever || store.kind == .goodResearchTakesTime) ? 700 : store.kind == .voxelCosmos ? 650 : 610)
         super.init(window: ConfigurationWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 45 + (store.kind == .worldClockRoom ? 400 : (store.kind == .dapple || store.kind == .flourish || store.kind == .lattice || store.kind == .strawberryFieldsForever || store.kind == .goodResearchTakesTime) ? 700 : store.kind == .voxelCosmos ? 650 : 610)), styleMask: [.titled], backing: .buffered, defer: false))
         window?.title = store.kind.title
@@ -41,12 +48,14 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
                   self.store.kind == .goodResearchTakesTime || self.store.kind == .strawberryFieldsForever else {return}
             self.revealLore=true;self.build()
         }
+        (window as? ConfigurationWindow)?.revertAndClose = { [weak self] in self?.cancelOperation(nil) }
         build()
+        if let window { layoutObserver = ConfigurationLayoutObserver(window: window, preferredHeight: preferredContentHeight) }
     }
     required init?(coder: NSCoder) { nil }
     func prepareForPresentation() {
         guard let window, !window.isVisible, window.sheetParent == nil else { return }
-        openingSettings = store.value
+        session = OptionsSession(store.value)
         revealLore = NSEvent.modifierFlags.contains(.option)
         build(preservingSeedInput: false)
     }
@@ -64,6 +73,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         func row(_ label: String, _ key: String, _ control: NSControl) {
             let field = NSTextField(labelWithString: label); field.frame = NSRect(x: 28, y: y + 4, width: 150, height: 22)
             control.frame = NSRect(x: 190, y: y, width: 260, height: 28)
+            control.identifier = NSUserInterfaceItemIdentifier(key)
             control.setAccessibilityLabel(label)
             control.target = self; control.action = #selector(update)
             content.addSubview(field); content.addSubview(control); controls[key] = control
@@ -80,6 +90,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
                 if let draft = seedInput[key] { seed.stringValue = draft }
                 let newSeed = NSButton(title: "New Seed", target: self, action: #selector(generateSeed))
                 newSeed.frame = NSRect(x: 356, y: y, width: 94, height: 28)
+                newSeed.identifier = NSUserInterfaceItemIdentifier("newSeed")
                 newSeed.bezelStyle = .rounded
                 newSeed.toolTip = "Generate and use a new fixed seed."
                 content.addSubview(newSeed)
@@ -252,7 +263,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
             note.font = .systemFont(ofSize: 11); note.textColor = .secondaryLabelColor
             note.frame = NSRect(x: 28, y: 117, width: 424, height: 65); content.addSubview(note)
         } else {
-            let style = NSPopUpButton(); style.addItems(withTitles: ["Vector map · Worldwide · Online", "Line map · 3 cities · Offline", "Traditional map · Worldwide"])
+            let style = NSPopUpButton(); style.addItems(withTitles: ["Vector map · Worldwide · Online", "Line map · 3 cities · Offline", "Traditional map · Worldwide · Online"])
             style.selectItem(at: MapStyle.allCases.firstIndex(of: s.mapStyle)!)
             row("Map style", "mapStyle", style)
             let palette = NSPopUpButton(); palette.addItems(withTitles: MapPalette.allCases.map { $0.rawValue.capitalized })
@@ -267,9 +278,9 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
             row("Paper grain", "grain", check(s.grain))
             row("Soft vignette", "vignette", check(s.vignette))
             row("City label", "labels", check(s.labels))
-            let note = NSTextField(wrappingLabelWithString: "Online vectors: worldwide. Offline vectors: Paris, Boston and Tokyo. Traditional maps have fixed labels and details.")
+            let note = NSTextField(wrappingLabelWithString: "Online styles use cached maps or bundled fallback when unavailable. * marks bundled Paris, Boston or Tokyo only. Offline line maps always use these cities. Traditional maps have fixed details.")
             note.font = .systemFont(ofSize: 11); note.textColor = .secondaryLabelColor
-            note.frame = NSRect(x: 28, y: 106, width: 424, height: 34); content.addSubview(note)
+            note.frame = NSRect(x: 28, y: 102, width: 424, height: 48); content.addSubview(note)
             updateAvailability(s)
         }
         controls["latticePersistence"]?.toolTip = "How long fading cells leave a trail of light."
@@ -285,12 +296,17 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         let revert = NSButton(title: "Revert Changes", target: self, action: #selector(revertChanges))
         revert.frame = NSRect(x: 194, y: 20, width: 150, height: 32); revert.bezelStyle = .rounded
         revert.toolTip = "Restore the settings from when this options sheet opened."
+        revert.identifier = NSUserInterfaceItemIdentifier("revert")
+        revertButton = revert
         content.addSubview(revert)
         let reset = NSButton(title: "Restore Defaults", target: self, action: #selector(reset))
         reset.frame = NSRect(x: 24, y: 20, width: 160, height: 32); reset.bezelStyle = .rounded
         let done = NSButton(title: "Done", target: self, action: #selector(done))
         done.frame = NSRect(x: 360, y: 20, width: 90, height: 32); done.bezelStyle = .rounded; done.keyEquivalent = "\r"
+        reset.identifier = NSUserInterfaceItemIdentifier("reset")
+        done.identifier = NSUserInterfaceItemIdentifier("done")
         content.addSubview(reset); content.addSubview(done)
+        refreshDirtyState()
         ConfigurationPanelLayout.apply(to: window, preferredHeight: preferredContentHeight, distanceFromTop: scrollOffset)
     }
     private func addValueLabel(key: String, text: String, content: NSView) {
@@ -299,6 +315,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         let label = NSTextField(labelWithString: text); label.alignment = .right
         label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         label.frame = NSRect(x: 374, y: control.frame.minY + 4, width: 76, height: 22)
+        label.identifier = NSUserInterfaceItemIdentifier(key + "Value")
         label.setAccessibilityLabel("\(control.accessibilityLabel() ?? key) value")
         content.addSubview(label); controls[key + "Value"] = label
     }
@@ -314,16 +331,16 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         if let c = controls["labels"] as? NSButton { value.labels = c.state == .on }
         if let c = controls["grain"] as? NSButton { value.grain = c.state == .on }
         if let c = controls["vignette"] as? NSButton { value.vignette = c.state == .on }
-        if let c = controls["mapStyle"] as? NSPopUpButton { value.mapStyle = MapStyle.allCases[c.indexOfSelectedItem] }
+        if let c = controls["mapStyle"] as? NSPopUpButton, MapStyle.allCases.indices.contains(c.indexOfSelectedItem) { value.mapStyle = MapStyle.allCases[c.indexOfSelectedItem] }
         if let c = controls["streetLabels"] as? NSButton { value.streetLabels = c.state == .on }
         if let c = controls["water"] as? NSButton { value.water = c.state == .on }
         if let c = controls["parks"] as? NSButton { value.parks = c.state == .on }
         if let c = controls["pointsOfInterest"] as? NSButton { value.pointsOfInterest = c.state == .on }
-        if let c = controls["palette"] as? NSPopUpButton { value.palette = MapPalette.allCases[c.indexOfSelectedItem] }
-        if let c = controls["cosmosComposition"] as? NSPopUpButton { value.cosmos.composition = CosmosComposition.allCases[c.indexOfSelectedItem] }
-        if let c = controls["cosmosView"] as? NSPopUpButton { value.cosmos.view = CosmosView.allCases[c.indexOfSelectedItem] }
-        if let c = controls["cosmosAngle"] as? NSPopUpButton { value.cosmos.angle = CosmosAngle.allCases[c.indexOfSelectedItem] }
-        if let c = controls["cosmosBackground"] as? NSPopUpButton { value.cosmos.background = CosmosBackground.allCases[c.indexOfSelectedItem] }
+        if let c = controls["palette"] as? NSPopUpButton, MapPalette.allCases.indices.contains(c.indexOfSelectedItem) { value.palette = MapPalette.allCases[c.indexOfSelectedItem] }
+        if let c = controls["cosmosComposition"] as? NSPopUpButton, CosmosComposition.allCases.indices.contains(c.indexOfSelectedItem) { value.cosmos.composition = CosmosComposition.allCases[c.indexOfSelectedItem] }
+        if let c = controls["cosmosView"] as? NSPopUpButton, CosmosView.allCases.indices.contains(c.indexOfSelectedItem) { value.cosmos.view = CosmosView.allCases[c.indexOfSelectedItem] }
+        if let c = controls["cosmosAngle"] as? NSPopUpButton, CosmosAngle.allCases.indices.contains(c.indexOfSelectedItem) { value.cosmos.angle = CosmosAngle.allCases[c.indexOfSelectedItem] }
+        if let c = controls["cosmosBackground"] as? NSPopUpButton, CosmosBackground.allCases.indices.contains(c.indexOfSelectedItem) { value.cosmos.background = CosmosBackground.allCases[c.indexOfSelectedItem] }
         if let c = controls["cosmosDuration"] { value.cosmos.secondsPerView = c.doubleValue }
         if let c = controls["cosmosSpeed"] { value.cosmos.speed = c.doubleValue }
         if let c = controls["cosmosPixels"] { value.cosmos.pixelSize = c.doubleValue }
@@ -332,8 +349,8 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         if let c = controls["cosmosOrbits"] as? NSButton { value.cosmos.orbits = c.state == .on }
         if let c = controls["cosmosAsteroids"] as? NSButton { value.cosmos.asteroids = c.state == .on }
         if let c = controls["cosmosLabels"] as? NSButton { value.cosmos.labels = c.state == .on }
-        if let c = controls["paperCamera"] as? NSPopUpButton { value.paperSky.camera = PaperCamera.allCases[c.indexOfSelectedItem] }
-        if let c = controls["paperPalette"] as? NSPopUpButton { value.paperSky.palette = PaperPalette.allCases[c.indexOfSelectedItem] }
+        if let c = controls["paperCamera"] as? NSPopUpButton, PaperCamera.allCases.indices.contains(c.indexOfSelectedItem) { value.paperSky.camera = PaperCamera.allCases[c.indexOfSelectedItem] }
+        if let c = controls["paperPalette"] as? NSPopUpButton, PaperPalette.allCases.indices.contains(c.indexOfSelectedItem) { value.paperSky.palette = PaperPalette.allCases[c.indexOfSelectedItem] }
         if let c = controls["paperDuration"] { value.paperSky.secondsPerView = c.doubleValue }
         if let c = controls["paperSpeed"] { value.paperSky.speed = c.doubleValue }
         if let c = controls["paperClouds"] { value.paperSky.clouds = c.doubleValue }
@@ -341,43 +358,43 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         if let c = controls["paperCompanions"] as? NSButton { value.paperSky.companions = c.state == .on }
         if let c = controls["paperTrails"] as? NSButton { value.paperSky.trails = c.state == .on }
         if let c = controls["paperSun"] as? NSButton { value.paperSky.sun = c.state == .on }
-        if let c = controls["dapplePalette"] as? NSPopUpButton { value.dapple.palette = DapplePalette.allCases[c.indexOfSelectedItem] }
-        if let c = controls["dappleMaterial"] as? NSPopUpButton { value.dapple.material = DappleMaterial.allCases[c.indexOfSelectedItem] }
-        if let c = controls["dappleMotion"] as? NSPopUpButton { value.dapple.motion = DappleMotion.allCases[c.indexOfSelectedItem] }
-        if let c = controls["dappleDensity"] as? NSPopUpButton { value.dapple.density = DappleDensity.allCases[c.indexOfSelectedItem] }
-        if let c = controls["dappleSize"] as? NSPopUpButton { value.dapple.size = DappleSize.allCases[c.indexOfSelectedItem] }
-        if let c = controls["dappleSeedBehavior"] as? NSPopUpButton { value.dapple.seedBehavior = DappleSeed.allCases[c.indexOfSelectedItem] }
+        if let c = controls["dapplePalette"] as? NSPopUpButton, DapplePalette.allCases.indices.contains(c.indexOfSelectedItem) { value.dapple.palette = DapplePalette.allCases[c.indexOfSelectedItem] }
+        if let c = controls["dappleMaterial"] as? NSPopUpButton, DappleMaterial.allCases.indices.contains(c.indexOfSelectedItem) { value.dapple.material = DappleMaterial.allCases[c.indexOfSelectedItem] }
+        if let c = controls["dappleMotion"] as? NSPopUpButton, DappleMotion.allCases.indices.contains(c.indexOfSelectedItem) { value.dapple.motion = DappleMotion.allCases[c.indexOfSelectedItem] }
+        if let c = controls["dappleDensity"] as? NSPopUpButton, DappleDensity.allCases.indices.contains(c.indexOfSelectedItem) { value.dapple.density = DappleDensity.allCases[c.indexOfSelectedItem] }
+        if let c = controls["dappleSize"] as? NSPopUpButton, DappleSize.allCases.indices.contains(c.indexOfSelectedItem) { value.dapple.size = DappleSize.allCases[c.indexOfSelectedItem] }
+        if let c = controls["dappleSeedBehavior"] as? NSPopUpButton, DappleSeed.allCases.indices.contains(c.indexOfSelectedItem) { value.dapple.seedBehavior = DappleSeed.allCases[c.indexOfSelectedItem] }
         if let c = controls["dappleSpeed"] { value.dapple.speed = c.doubleValue }
         if let c = controls["dappleTexture"] { value.dapple.texture = c.doubleValue }
         if let c = controls["dappleShadows"] as? NSButton { value.dapple.shadows = c.state == .on }
         if let c = controls["dappleBackground"] as? NSButton { value.dapple.backgroundTexture = c.state == .on }
         if let c = controls["dappleEvents"] as? NSButton { value.dapple.events = c.state == .on }
         if let seed = seedValue("dappleSeed") { value.dapple.seed = seed }
-        if let c=controls["strawberryLore"] as? NSPopUpButton {value.strawberry.lore=StrawberryLore.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryBalance"] as? NSPopUpButton {value.strawberry.balance=StrawberryBalance.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryPace"] as? NSPopUpButton {value.strawberry.pace=StrawberryPace.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryWeather"] as? NSPopUpButton {value.strawberry.weather=StrawberryWeather.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryNetwork"] as? NSPopUpButton {value.strawberry.network=StrawberryNetwork.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryPalette"] as? NSPopUpButton {value.strawberry.palette=StrawberryPalette.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryWind"] as? NSPopUpButton {value.strawberry.wind=StrawberryWind.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryDensity"] as? NSPopUpButton {value.strawberry.density=StrawberryDensity.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryText"] as? NSPopUpButton {value.strawberry.text=StrawberryText.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberrySeedBehavior"] as? NSPopUpButton {value.strawberry.seedBehavior=ArtSeed.allCases[c.indexOfSelectedItem]}
+        if let c = controls["strawberryLore"] as? NSPopUpButton, StrawberryLore.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.lore = StrawberryLore.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryBalance"] as? NSPopUpButton, StrawberryBalance.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.balance = StrawberryBalance.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryPace"] as? NSPopUpButton, StrawberryPace.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.pace = StrawberryPace.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryWeather"] as? NSPopUpButton, StrawberryWeather.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.weather = StrawberryWeather.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryNetwork"] as? NSPopUpButton, StrawberryNetwork.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.network = StrawberryNetwork.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryPalette"] as? NSPopUpButton, StrawberryPalette.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.palette = StrawberryPalette.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryWind"] as? NSPopUpButton, StrawberryWind.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.wind = StrawberryWind.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryDensity"] as? NSPopUpButton, StrawberryDensity.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.density = StrawberryDensity.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryText"] as? NSPopUpButton, StrawberryText.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.text = StrawberryText.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberrySeedBehavior"] as? NSPopUpButton, ArtSeed.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.seedBehavior = ArtSeed.allCases[c.indexOfSelectedItem] }
         if let seed = seedValue("strawberrySeed") { value.strawberry.seed = seed }
-        if let c=controls["researchLore"] as? NSPopUpButton {value.research.lore=ResearchLore.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchPace"] as? NSPopUpButton {value.research.pace=ResearchPace.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchEnvironment"] as? NSPopUpButton {value.research.environment=ResearchEnvironment.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchPalette"] as? NSPopUpButton {value.research.palette=ResearchPalette.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchActivity"] as? NSPopUpButton {value.research.activity=ResearchActivity.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchMazes"] as? NSPopUpButton {value.research.mazes=ResearchMazePresence.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchText"] as? NSPopUpButton {value.research.text=ResearchText.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchSeedBehavior"] as? NSPopUpButton {value.research.seedBehavior=ArtSeed.allCases[c.indexOfSelectedItem]}
+        if let c = controls["researchLore"] as? NSPopUpButton, ResearchLore.allCases.indices.contains(c.indexOfSelectedItem) { value.research.lore = ResearchLore.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchPace"] as? NSPopUpButton, ResearchPace.allCases.indices.contains(c.indexOfSelectedItem) { value.research.pace = ResearchPace.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchEnvironment"] as? NSPopUpButton, ResearchEnvironment.allCases.indices.contains(c.indexOfSelectedItem) { value.research.environment = ResearchEnvironment.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchPalette"] as? NSPopUpButton, ResearchPalette.allCases.indices.contains(c.indexOfSelectedItem) { value.research.palette = ResearchPalette.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchActivity"] as? NSPopUpButton, ResearchActivity.allCases.indices.contains(c.indexOfSelectedItem) { value.research.activity = ResearchActivity.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchMazes"] as? NSPopUpButton, ResearchMazePresence.allCases.indices.contains(c.indexOfSelectedItem) { value.research.mazes = ResearchMazePresence.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchText"] as? NSPopUpButton, ResearchText.allCases.indices.contains(c.indexOfSelectedItem) { value.research.text = ResearchText.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchSeedBehavior"] as? NSPopUpButton, ArtSeed.allCases.indices.contains(c.indexOfSelectedItem) { value.research.seedBehavior = ArtSeed.allCases[c.indexOfSelectedItem] }
         if let seed = seedValue("researchSeed") { value.research.seed = seed }
-        if let c=controls["flourishPalette"] as? NSPopUpButton {value.flourish.palette=FlourishPalette.allCases[c.indexOfSelectedItem]}
-        if let c=controls["flourishStyle"] as? NSPopUpButton {value.flourish.style=FlourishStyle.allCases[c.indexOfSelectedItem]}
-        if let c=controls["flourishBackground"] as? NSPopUpButton {value.flourish.background=FlourishBackground.allCases[c.indexOfSelectedItem]}
-        if let c=controls["flourishLine"] as? NSPopUpButton {value.flourish.line=FlourishLine.allCases[c.indexOfSelectedItem]}
-        if let c=controls["flourishSeedBehavior"] as? NSPopUpButton {value.flourish.seedBehavior=ArtSeed.allCases[c.indexOfSelectedItem]}
+        if let c = controls["flourishPalette"] as? NSPopUpButton, FlourishPalette.allCases.indices.contains(c.indexOfSelectedItem) { value.flourish.palette = FlourishPalette.allCases[c.indexOfSelectedItem] }
+        if let c = controls["flourishStyle"] as? NSPopUpButton, FlourishStyle.allCases.indices.contains(c.indexOfSelectedItem) { value.flourish.style = FlourishStyle.allCases[c.indexOfSelectedItem] }
+        if let c = controls["flourishBackground"] as? NSPopUpButton, FlourishBackground.allCases.indices.contains(c.indexOfSelectedItem) { value.flourish.background = FlourishBackground.allCases[c.indexOfSelectedItem] }
+        if let c = controls["flourishLine"] as? NSPopUpButton, FlourishLine.allCases.indices.contains(c.indexOfSelectedItem) { value.flourish.line = FlourishLine.allCases[c.indexOfSelectedItem] }
+        if let c = controls["flourishSeedBehavior"] as? NSPopUpButton, ArtSeed.allCases.indices.contains(c.indexOfSelectedItem) { value.flourish.seedBehavior = ArtSeed.allCases[c.indexOfSelectedItem] }
         if let c=controls["flourishSpeed"] {value.flourish.speed=c.doubleValue}
         if let c=controls["flourishDensity"] {value.flourish.density=c.doubleValue}
         if let c=controls["flourishFlowers"] {value.flourish.flowers=c.doubleValue}
@@ -385,11 +402,11 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         if let c=controls["flourishWash"] as? NSButton {value.flourish.wash=c.state == .on}
         if let c=controls["flourishBreeze"] as? NSButton {value.flourish.breeze=c.state == .on}
         if let seed = seedValue("flourishSeed") { value.flourish.seed = seed }
-        if let c=controls["latticeMode"] as? NSPopUpButton {value.lattice.mode=LatticeMode.allCases[c.indexOfSelectedItem]}
-        if let c=controls["latticePalette"] as? NSPopUpButton {value.lattice.palette=LatticePalette.allCases[c.indexOfSelectedItem]}
-        if let c=controls["latticePixels"] as? NSPopUpButton {value.lattice.pixels=LatticePixel.allCases[c.indexOfSelectedItem]}
-        if let c=controls["latticeGrid"] as? NSPopUpButton {value.lattice.grid=LatticeGrid.allCases[c.indexOfSelectedItem]}
-        if let c=controls["latticeSeedBehavior"] as? NSPopUpButton {value.lattice.seedBehavior=ArtSeed.allCases[c.indexOfSelectedItem]}
+        if let c = controls["latticeMode"] as? NSPopUpButton, LatticeMode.allCases.indices.contains(c.indexOfSelectedItem) { value.lattice.mode = LatticeMode.allCases[c.indexOfSelectedItem] }
+        if let c = controls["latticePalette"] as? NSPopUpButton, LatticePalette.allCases.indices.contains(c.indexOfSelectedItem) { value.lattice.palette = LatticePalette.allCases[c.indexOfSelectedItem] }
+        if let c = controls["latticePixels"] as? NSPopUpButton, LatticePixel.allCases.indices.contains(c.indexOfSelectedItem) { value.lattice.pixels = LatticePixel.allCases[c.indexOfSelectedItem] }
+        if let c = controls["latticeGrid"] as? NSPopUpButton, LatticeGrid.allCases.indices.contains(c.indexOfSelectedItem) { value.lattice.grid = LatticeGrid.allCases[c.indexOfSelectedItem] }
+        if let c = controls["latticeSeedBehavior"] as? NSPopUpButton, ArtSeed.allCases.indices.contains(c.indexOfSelectedItem) { value.lattice.seedBehavior = ArtSeed.allCases[c.indexOfSelectedItem] }
         if let c=controls["latticeActivity"] {value.lattice.activity=c.doubleValue}
         if let c=controls["latticeSpeed"] {value.lattice.speed=c.doubleValue}
         if let c=controls["latticeGlow"] {value.lattice.glow=c.doubleValue}
@@ -397,26 +414,27 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         if let c=controls["latticeEvents"] {value.lattice.events=c.doubleValue}
         if let seed = seedValue("latticeSeed") { value.lattice.seed = seed }
         if let c=controls["strawberryLoreMode"] as? NSButton {value.strawberry.loreMode = c.state == .on}
-        if let c=controls["strawberryFinePalette"] as? NSPopUpButton {value.strawberry.fineArt.palette=StrawberryGround.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryFineComposition"] as? NSPopUpButton {value.strawberry.fineArt.composition=StrawberryComposition.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryFineBlend"] as? NSPopUpButton {value.strawberry.fineArt.blend=RootBlend.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryFineMotion"] as? NSPopUpButton {value.strawberry.fineArt.motion=PrintMotion.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryFineTexture"] as? NSPopUpButton {value.strawberry.fineArt.texture=PrintTexture.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryFineLiteralness"] as? NSPopUpButton {value.strawberry.fineArt.literalness=FormLiteralness.allCases[c.indexOfSelectedItem]}
-        if let c=controls["strawberryFineSignal"] as? NSPopUpButton {value.strawberry.fineArt.signal=PrintSignal.allCases[c.indexOfSelectedItem]}
+        if let c = controls["strawberryFinePalette"] as? NSPopUpButton, StrawberryGround.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.fineArt.palette = StrawberryGround.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryFineComposition"] as? NSPopUpButton, StrawberryComposition.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.fineArt.composition = StrawberryComposition.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryFineBlend"] as? NSPopUpButton, RootBlend.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.fineArt.blend = RootBlend.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryFineMotion"] as? NSPopUpButton, PrintMotion.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.fineArt.motion = PrintMotion.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryFineTexture"] as? NSPopUpButton, PrintTexture.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.fineArt.texture = PrintTexture.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryFineLiteralness"] as? NSPopUpButton, FormLiteralness.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.fineArt.literalness = FormLiteralness.allCases[c.indexOfSelectedItem] }
+        if let c = controls["strawberryFineSignal"] as? NSPopUpButton, PrintSignal.allCases.indices.contains(c.indexOfSelectedItem) { value.strawberry.fineArt.signal = PrintSignal.allCases[c.indexOfSelectedItem] }
         if let c=controls["researchLoreMode"] as? NSButton {value.research.loreMode = c.state == .on}
-        if let c=controls["researchFinePalette"] as? NSPopUpButton {value.research.fineArt.palette=ResearchGround.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchFineDrawing"] as? NSPopUpButton {value.research.fineArt.drawing=ResearchDrawing.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchFineLine"] as? NSPopUpButton {value.research.fineArt.line=PrintLine.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchFineChair"] as? NSPopUpButton {value.research.fineArt.chair=ChairMotion.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchFinePace"] as? NSPopUpButton {value.research.fineArt.pace=PrintPace.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchFineDensity"] as? NSPopUpButton {value.research.fineArt.density=PrintDensity.allCases[c.indexOfSelectedItem]}
-        if let c=controls["researchFineComposition"] as? NSPopUpButton {value.research.fineArt.composition=ResearchComposition.allCases[c.indexOfSelectedItem]}
+        if let c = controls["researchFinePalette"] as? NSPopUpButton, ResearchGround.allCases.indices.contains(c.indexOfSelectedItem) { value.research.fineArt.palette = ResearchGround.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchFineDrawing"] as? NSPopUpButton, ResearchDrawing.allCases.indices.contains(c.indexOfSelectedItem) { value.research.fineArt.drawing = ResearchDrawing.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchFineLine"] as? NSPopUpButton, PrintLine.allCases.indices.contains(c.indexOfSelectedItem) { value.research.fineArt.line = PrintLine.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchFineChair"] as? NSPopUpButton, ChairMotion.allCases.indices.contains(c.indexOfSelectedItem) { value.research.fineArt.chair = ChairMotion.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchFinePace"] as? NSPopUpButton, PrintPace.allCases.indices.contains(c.indexOfSelectedItem) { value.research.fineArt.pace = PrintPace.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchFineDensity"] as? NSPopUpButton, PrintDensity.allCases.indices.contains(c.indexOfSelectedItem) { value.research.fineArt.density = PrintDensity.allCases[c.indexOfSelectedItem] }
+        if let c = controls["researchFineComposition"] as? NSPopUpButton, ResearchComposition.allCases.indices.contains(c.indexOfSelectedItem) { value.research.fineArt.composition = ResearchComposition.allCases[c.indexOfSelectedItem] }
         store.value = value; changed(store.value); updateAvailability(value)
         for (key, control) in controls where control is NSSlider {
             controls[key + "Value"]?.stringValue = sliderValue(key, control.doubleValue)
         }
         _ = validateSeeds()
+        refreshDirtyState()
         if previousModes != [value.strawberry.loreMode,value.research.loreMode] {revealLore=true;build()}
     }
     private func updateAvailability(_ value: SaverSettings) {
@@ -449,9 +467,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
     }
     private func seedValue(_ key: String) -> UInt64? {
         guard let field = controls[key] else { return nil }
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
-        return UInt64(text)
+        return ConfigurationSeed.parse(field.stringValue)
     }
     @discardableResult private func validateSeeds() -> Bool {
         var valid = true
@@ -459,7 +475,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
             guard let field = controls[key] as? NSTextField else { continue }
             let invalid = field.isEnabled && seedValue(key) == nil
             field.textColor = invalid ? .systemRed : .labelColor
-            field.setAccessibilityHelp(invalid ? "Invalid seed. Enter a whole number from 0 to 18446744073709551615." : field.toolTip)
+            field.setAccessibilityHelp(invalid ? ConfigurationSeed.invalidMessage : field.toolTip)
             valid = valid && !invalid
         }
         controls["seedError"]?.stringValue = valid ? "" : "Invalid seed: enter a whole number from 0 to 18446744073709551615."
@@ -488,13 +504,28 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         mode.selectItem(at: fixedIndex)
         update()
     }
+    private func refreshDirtyState() {
+        session.current = store.value
+        revertButton?.isEnabled = session.isDirty
+    }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        cancelOperation(control)
+        return true
+    }
+    override func cancelOperation(_ sender: Any?) {
+        // End editing first: a field editor can publish its draft while resigning.
+        window?.makeFirstResponder(nil)
+        session.revert(); store.value = session.current; changed(store.value)
+        dismiss(returnCode: .cancel)
+    }
     @objc private func revertChanges() {
         window?.makeFirstResponder(nil)
-        store.value = openingSettings; changed(store.value); build(preservingSeedInput: false)
+        session.revert(); store.value = session.current; changed(store.value); build(preservingSeedInput: false)
     }
     @objc private func reset() {
         window?.makeFirstResponder(nil)
-        store.reset(); changed(store.value); build(preservingSeedInput: false)
+        session.reset(); store.reset(); changed(store.value); build(preservingSeedInput: false)
     }
     @objc func done() {
         window?.makeFirstResponder(nil)
@@ -508,6 +539,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
             }
             return
         }
+        session.current = store.value; session.commit()
         dismiss(returnCode: .OK)
     }
     func dismiss(returnCode: NSApplication.ModalResponse) {

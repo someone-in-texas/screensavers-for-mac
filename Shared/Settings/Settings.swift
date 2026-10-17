@@ -61,32 +61,44 @@ struct SaverSettings: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         bloom = (try? c.decodeIfPresent(BloomSettings.self, forKey: .bloom)) ?? bloom
         commonplace = (try? c.decodeIfPresent(CommonplaceSettings.self, forKey: .commonplace)) ?? commonplace
-        strawberry = try c.decodeIfPresent(StrawberrySettings.self, forKey: .strawberry) ?? strawberry
-        research = try c.decodeIfPresent(ResearchSettings.self, forKey: .research) ?? research
-        flourish = try c.decodeIfPresent(FlourishSettings.self, forKey: .flourish) ?? flourish
-        lattice = try c.decodeIfPresent(LatticeSettings.self, forKey: .lattice) ?? lattice
-        dapple = try c.decodeIfPresent(DappleSettings.self, forKey: .dapple) ?? dapple
-        paperSky = try c.decodeIfPresent(PaperSkySettings.self, forKey: .paperSky) ?? paperSky
-        cosmos = try c.decodeIfPresent(CosmosSettings.self, forKey: .cosmos) ?? cosmos
-        floor = try c.decodeIfPresent(RGB.self, forKey: .floor) ?? floor
-        face = try c.decodeIfPresent(RGB.self, forKey: .face) ?? face
-        speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? speed
-        density = try c.decodeIfPresent(Double.self, forKey: .density) ?? density
-        smoothSeconds = try c.decodeIfPresent(Bool.self, forKey: .smoothSeconds) ?? smoothSeconds
-        labels = try c.decodeIfPresent(Bool.self, forKey: .labels) ?? labels
-        palette = try c.decodeIfPresent(MapPalette.self, forKey: .palette) ?? palette
-        intensity = try c.decodeIfPresent(Double.self, forKey: .intensity) ?? intensity
-        grain = try c.decodeIfPresent(Bool.self, forKey: .grain) ?? grain
-        vignette = try c.decodeIfPresent(Bool.self, forKey: .vignette) ?? vignette
-        mapStyle = try c.decodeIfPresent(MapStyle.self, forKey: .mapStyle) ?? mapStyle
-        if try c.decodeIfPresent(Int.self, forKey: .mapSourceVersion) == nil, mapStyle == .lines { mapStyle = .online }
-        streetLabels = try c.decodeIfPresent(Bool.self, forKey: .streetLabels) ?? streetLabels
-        water = try c.decodeIfPresent(Bool.self, forKey: .water) ?? water
-        parks = try c.decodeIfPresent(Bool.self, forKey: .parks) ?? parks
-        pointsOfInterest = try c.decodeIfPresent(Bool.self, forKey: .pointsOfInterest) ?? pointsOfInterest
+        strawberry = (try? c.decodeIfPresent(StrawberrySettings.self, forKey: .strawberry)) ?? strawberry
+        research = (try? c.decodeIfPresent(ResearchSettings.self, forKey: .research)) ?? research
+        flourish = (try? c.decodeIfPresent(FlourishSettings.self, forKey: .flourish)) ?? flourish
+        lattice = (try? c.decodeIfPresent(LatticeSettings.self, forKey: .lattice)) ?? lattice
+        dapple = (try? c.decodeIfPresent(DappleSettings.self, forKey: .dapple)) ?? dapple
+        paperSky = (try? c.decodeIfPresent(PaperSkySettings.self, forKey: .paperSky)) ?? paperSky
+        cosmos = (try? c.decodeIfPresent(CosmosSettings.self, forKey: .cosmos)) ?? cosmos
+        // Colors recover per channel using the owning color's default.
+        enum Channel: String, CodingKey { case r, g, b }
+        func color(_ key: CodingKeys, fallback: RGB) -> RGB {
+            guard let channels = try? c.nestedContainer(keyedBy: Channel.self, forKey: key) else { return fallback }
+            func component(_ channel: Channel, _ value: Double) -> Double {
+                guard let decoded = try? channels.decode(Double.self, forKey: channel),
+                      decoded.isFinite, (0...1).contains(decoded) else { return value }
+                return decoded
+            }
+            return RGB(component(.r, fallback.r), component(.g, fallback.g), component(.b, fallback.b))
+        }
+        floor = color(.floor, fallback: floor)
+        face = color(.face, fallback: face)
+        speed = (try? c.decodeIfPresent(Double.self, forKey: .speed)) ?? speed
+        density = (try? c.decodeIfPresent(Double.self, forKey: .density)) ?? density
+        smoothSeconds = (try? c.decodeIfPresent(Bool.self, forKey: .smoothSeconds)) ?? smoothSeconds
+        labels = (try? c.decodeIfPresent(Bool.self, forKey: .labels)) ?? labels
+        palette = (try? c.decodeIfPresent(MapPalette.self, forKey: .palette)) ?? palette
+        intensity = (try? c.decodeIfPresent(Double.self, forKey: .intensity)) ?? intensity
+        grain = (try? c.decodeIfPresent(Bool.self, forKey: .grain)) ?? grain
+        vignette = (try? c.decodeIfPresent(Bool.self, forKey: .vignette)) ?? vignette
+        mapStyle = (try? c.decodeIfPresent(MapStyle.self, forKey: .mapStyle)) ?? mapStyle
+        if (!c.contains(.mapSourceVersion) || (try? c.decodeNil(forKey: .mapSourceVersion)) == true), mapStyle == .lines { mapStyle = .online }
+        streetLabels = (try? c.decodeIfPresent(Bool.self, forKey: .streetLabels)) ?? streetLabels
+        water = (try? c.decodeIfPresent(Bool.self, forKey: .water)) ?? water
+        parks = (try? c.decodeIfPresent(Bool.self, forKey: .parks)) ?? parks
+        pointsOfInterest = (try? c.decodeIfPresent(Bool.self, forKey: .pointsOfInterest)) ?? pointsOfInterest
     }
     func sanitized() -> Self {
         var copy = self
+        if let art = bloom.illustration { copy.bloom.illustration = art.sanitized() }
         copy.commonplace = commonplace.sanitized()
         copy.strawberry = strawberry.sanitized()
         copy.research = research.sanitized()

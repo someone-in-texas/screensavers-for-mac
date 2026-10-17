@@ -108,3 +108,19 @@ struct CommonplaceArtifact: Codable, Equatable {
             localFilename == URL(fileURLWithPath: localFilename).lastPathComponent && !localFilename.hasPrefix(".")
     }
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension CommonplaceSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        theme = (try? c.decode(CommonplaceTheme.self, forKey: .theme)) ?? theme
+        pace = (try? c.decode(CommonplacePace.self, forKey: .pace)) ?? pace
+        density = (try? c.decode(CommonplaceDensity.self, forKey: .density)) ?? density
+        originalWriting = (try? c.decode(Bool.self, forKey: .originalWriting)) ?? originalWriting
+        diagrams = (try? c.decode(Bool.self, forKey: .diagrams)) ?? diagrams
+        historicalImages = (try? c.decode(Bool.self, forKey: .historicalImages)) ?? historicalImages
+        quotations = (try? c.decode(Bool.self, forKey: .quotations)) ?? quotations
+        interests = (try? c.decode([String].self, forKey: .interests)) ?? interests
+    }
+}

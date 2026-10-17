@@ -45,3 +45,23 @@ struct DappleRandom {
         return Double((z ^ (z >> 31)) >> 11) / 9007199254740992
     }
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension DappleSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        palette = (try? c.decode(DapplePalette.self, forKey: .palette)) ?? palette
+        material = (try? c.decode(DappleMaterial.self, forKey: .material)) ?? material
+        motion = (try? c.decode(DappleMotion.self, forKey: .motion)) ?? motion
+        density = (try? c.decode(DappleDensity.self, forKey: .density)) ?? density
+        size = (try? c.decode(DappleSize.self, forKey: .size)) ?? size
+        speed = (try? c.decode(Double.self, forKey: .speed)) ?? speed
+        texture = (try? c.decode(Double.self, forKey: .texture)) ?? texture
+        shadows = (try? c.decode(Bool.self, forKey: .shadows)) ?? shadows
+        backgroundTexture = (try? c.decode(Bool.self, forKey: .backgroundTexture)) ?? backgroundTexture
+        events = (try? c.decode(Bool.self, forKey: .events)) ?? events
+        seedBehavior = (try? c.decode(DappleSeed.self, forKey: .seedBehavior)) ?? seedBehavior
+        seed = (try? c.decode(UInt64.self, forKey: .seed)) ?? seed
+    }
+}

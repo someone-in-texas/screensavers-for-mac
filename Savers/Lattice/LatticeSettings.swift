@@ -36,3 +36,22 @@ struct LatticeSettings:Codable,Equatable {
     var seed:UInt64=42
     func sanitized()->Self {var s=self;s.activity=artClamp(activity,0,1,0.45);s.speed=artClamp(speed,5,18,10);s.glow=artClamp(glow,0,1,0.35);s.persistence=artClamp(persistence,0,1,0.55);s.events=artClamp(events,0,1,0.45);return s}
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension LatticeSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = (try? c.decode(LatticeMode.self, forKey: .mode)) ?? mode
+        palette = (try? c.decode(LatticePalette.self, forKey: .palette)) ?? palette
+        activity = (try? c.decode(Double.self, forKey: .activity)) ?? activity
+        speed = (try? c.decode(Double.self, forKey: .speed)) ?? speed
+        pixels = (try? c.decode(LatticePixel.self, forKey: .pixels)) ?? pixels
+        glow = (try? c.decode(Double.self, forKey: .glow)) ?? glow
+        persistence = (try? c.decode(Double.self, forKey: .persistence)) ?? persistence
+        events = (try? c.decode(Double.self, forKey: .events)) ?? events
+        grid = (try? c.decode(LatticeGrid.self, forKey: .grid)) ?? grid
+        seedBehavior = (try? c.decode(ArtSeed.self, forKey: .seedBehavior)) ?? seedBehavior
+        seed = (try? c.decode(UInt64.self, forKey: .seed)) ?? seed
+    }
+}

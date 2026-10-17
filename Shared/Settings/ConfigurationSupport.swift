@@ -25,6 +25,7 @@ final class ConfigurationSupportFooter: NSView {
         version.frame = NSRect(x: 0, y: 3, width: 180, height: 18)
         addSubview(version)
         let copy = NSButton(title: "Copy Support Info", target: self, action: #selector(copySupport(_:)))
+        copy.identifier = NSUserInterfaceItemIdentifier("copySupport")
         copy.bezelStyle = .rounded
         copy.font = .systemFont(ofSize: 11)
         copy.frame = NSRect(x: frame.width - 160, y: 0, width: 160, height: 24)

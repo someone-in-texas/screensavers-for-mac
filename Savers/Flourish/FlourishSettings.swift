@@ -48,3 +48,23 @@ struct FlourishSettings: Codable, Equatable {
         s.flowers=artClamp(flowers,0,1,0.45);s.leaves=artClamp(leaves,0,1,0.65);return s
     }
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension FlourishSettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        style = (try? c.decode(FlourishStyle.self, forKey: .style)) ?? style
+        palette = (try? c.decode(FlourishPalette.self, forKey: .palette)) ?? palette
+        speed = (try? c.decode(Double.self, forKey: .speed)) ?? speed
+        density = (try? c.decode(Double.self, forKey: .density)) ?? density
+        flowers = (try? c.decode(Double.self, forKey: .flowers)) ?? flowers
+        leaves = (try? c.decode(Double.self, forKey: .leaves)) ?? leaves
+        background = (try? c.decode(FlourishBackground.self, forKey: .background)) ?? background
+        line = (try? c.decode(FlourishLine.self, forKey: .line)) ?? line
+        wash = (try? c.decode(Bool.self, forKey: .wash)) ?? wash
+        breeze = (try? c.decode(Bool.self, forKey: .breeze)) ?? breeze
+        seedBehavior = (try? c.decode(ArtSeed.self, forKey: .seedBehavior)) ?? seedBehavior
+        seed = (try? c.decode(UInt64.self, forKey: .seed)) ?? seed
+    }
+}

@@ -6,18 +6,18 @@ final class BloomConfiguration: NotebookConfiguration {
 
     override func populate() {
         let s = store.value.bloom
-        choice("Plant",value:s.plant,titles:BloomPlant.allCases.map(\.title)) { $0.bloom.plant = $1 }
-        choice("Composition",value:s.layout) { $0.bloom.layout = $1 }
-        choice("Palette",value:s.palette) { $0.bloom.palette = $1 }
-        choice("Rendering",value:s.art.rendering,titles:BloomRendering.allCases.map(\.title)) { $0.bloom.art.rendering = $1 }
-        choice("Pace",value:s.pace,titles:BloomPace.allCases.map { "\($0.rawValue.capitalized) (\(Int($0.secondsPerYear)) seconds/year)" }) { $0.bloom.pace = $1 }
-        choice("Weather",value:s.weather) { $0.bloom.weather = $1 }
-        choice("Paper texture",value:s.texture) { $0.bloom.texture = $1 }
-        choice("Season emphasis",value:s.emphasis) { $0.bloom.emphasis = $1 }
+        choice("Plant",id:"bloomPlant",key:\.bloom.plant,titles:BloomPlant.allCases.map(\.title))
+        choice("Composition",id:"bloomLayout",key:\.bloom.layout)
+        choice("Palette",id:"bloomPalette",key:\.bloom.palette)
+        choice("Rendering",id:"bloomRendering",key:\.bloom.art.rendering,titles:BloomRendering.allCases.map(\.title))
+        choice("Pace",id:"bloomPace",key:\.bloom.pace,titles:BloomPace.allCases.map { "\($0.rawValue.capitalized) (\(Int($0.secondsPerYear)) seconds/year)" })
+        choice("Weather",id:"bloomWeather",key:\.bloom.weather)
+        choice("Paper texture",id:"bloomTexture",key:\.bloom.texture)
+        choice("Season emphasis",id:"bloomEmphasis",key:\.bloom.emphasis)
         let repeatComposition = NSButton(checkboxWithTitle:"",target:nil,action:nil)
         repeatComposition.state = s.fixedSeedEnabled == true ? .on:.off
         repeatControl = repeatComposition
-        row("Repeat composition",control:repeatComposition) { [weak self] control in
+        row("Repeat composition",id:"repeatComposition",control:repeatComposition) { [weak self] control in
             guard let self, let button = control as? NSButton else { return }
             let enabled = button.state == .on
             self.window?.makeFirstResponder(nil)
@@ -30,12 +30,12 @@ final class BloomConfiguration: NotebookConfiguration {
         let seed = NSTextField(string:String(s.seed))
         seedField = seed
         seed.isEnabled = s.fixedSeedEnabled == true
-        row("Fixed seed",control:seed) { [weak self] control in
+        row("Fixed seed",id:"fixedSeed",control:seed) { [weak self] control in
             guard let field = control as? NSTextField else { return }
             self?.applySeed(field)
         }
         let newComposition = NSButton(title:"New Composition",target:nil,action:nil)
-        row("",control:newComposition) { [weak self] _ in
+        row("",id:"newComposition",control:newComposition) { [weak self] _ in
             guard let self else { return }
             self.window?.makeFirstResponder(nil)
             var value = self.store.value
@@ -65,6 +65,7 @@ final class BloomConfiguration: NotebookConfiguration {
         guard let field = seedField, field.isEnabled else { return true }
         guard parsedSeed(field) != nil else {
             showSeedFeedback(invalid:true)
+            field.scrollToVisible(field.bounds)
             window?.makeFirstResponder(field)
             return false
         }
@@ -73,9 +74,7 @@ final class BloomConfiguration: NotebookConfiguration {
     }
 
     private func parsedSeed(_ field:NSTextField) -> UInt64? {
-        let text = field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !text.isEmpty, text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return nil }
-        return UInt64(text)
+        ConfigurationSeed.parse(field.stringValue)
     }
 
     private func applySeed(_ field:NSTextField) {
@@ -94,7 +93,7 @@ final class BloomConfiguration: NotebookConfiguration {
     private func showSeedFeedback(invalid:Bool) {
         seedFeedback?.textColor = invalid ? .systemRed:.secondaryLabelColor
         seedFeedback?.stringValue = invalid
-            ? "Invalid seed. Enter a whole number from 0 to 18446744073709551615. The last valid seed is still applied."
+            ? ConfigurationSeed.invalidMessage + " The last valid seed is still applied."
             : "Repeat uses the same starting composition; off varies each launch. New Composition picks a seed."
         seedField?.setAccessibilityHelp(seedFeedback?.stringValue)
         seedField?.textColor = invalid ? .systemRed:.labelColor

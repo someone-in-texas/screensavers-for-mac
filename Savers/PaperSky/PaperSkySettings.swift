@@ -35,3 +35,20 @@ struct PaperSkySettings: Codable, Equatable {
         return s
     }
 }
+
+// Missing, malformed and unknown future fields recover independently.
+extension PaperSkySettings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        camera = (try? c.decode(PaperCamera.self, forKey: .camera)) ?? camera
+        palette = (try? c.decode(PaperPalette.self, forKey: .palette)) ?? palette
+        secondsPerView = (try? c.decode(Double.self, forKey: .secondsPerView)) ?? secondsPerView
+        speed = (try? c.decode(Double.self, forKey: .speed)) ?? speed
+        clouds = (try? c.decode(Double.self, forKey: .clouds)) ?? clouds
+        companions = (try? c.decode(Bool.self, forKey: .companions)) ?? companions
+        trails = (try? c.decode(Bool.self, forKey: .trails)) ?? trails
+        sun = (try? c.decode(Bool.self, forKey: .sun)) ?? sun
+        glow = (try? c.decode(Double.self, forKey: .glow)) ?? glow
+    }
+}

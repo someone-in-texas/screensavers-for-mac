@@ -114,17 +114,23 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate {
         if index > 0 && index % 6 == 0 { picker.selectItem(at: index / 6); switchScene() }
         guard let sheet = view?.configureSheet else { fatalError("Missing configuration sheet") }
         precondition(view?.configureSheet === sheet, "Host property queries must return the same window")
+        let opening = view?.store.value
         window.beginSheet(sheet)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             precondition(self.view?.configureSheet === sheet && sheet.sheetParent === self.window, "Live sheet cannot be replaced")
-            let done = sheet.contentView?.subviews.compactMap { $0 as? NSButton }.first { $0.title == "Done" }
-            precondition(done != nil)
+            let done = sheet.contentView?.subviews.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "done" }
+            precondition(done != nil, "Missing semantic done control in \(sheet.title)")
             if index % 6 == 4 {
                 // A host may switch savers while Options is still attached.
                 // Stopping animation alone must not dismiss a legitimate sheet.
                 self.view?.stopAnimation()
                 precondition(sheet.sheetParent === self.window)
                 self.view?.removeFromSuperview()
+            } else if index % 6 == 5, var edited = opening {
+                edited.speed = edited.speed == 0 ? 9:0
+                self.view?.store.value = edited
+                sheet.cancelOperation(nil)
+                precondition(self.view?.store.value == opening, "Escape restores the opening settings in an attached sheet")
             } else {
                 done?.performClick(nil) // Exercise our dismissal handler, not a host-side shortcut.
             }
