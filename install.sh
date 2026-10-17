@@ -119,8 +119,36 @@ validate_bundles() {
     (( count > 0 && count == ${#selected[@]} )) || fail 'Release contains missing or unrecognized screen savers.'
 }
 
+# Called only for selected, identity-checked bundles. Version metadata may be
+# damaged even when the bundle identity is valid; never fail a repair for that.
+installation_outcome() {
+    local target=$1 replacement=$2 name=$3 old='none' new outcome='Installed'
+    new=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$replacement/Contents/Info.plist")
+    if [[ -e "$target" ]]; then
+        old=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$target/Contents/Info.plist" 2>/dev/null) || old='unknown'
+        [[ "$old" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || old='unknown'
+        if [[ "$old" == "$new" ]]; then outcome='Reinstalled'; else outcome='Updated'; fi
+        if [[ "$old" != unknown && "$old" != "$new" ]]; then
+            # Compare numeric components without relying on developer tools or sort -V.
+            local -a before after
+            local part a b
+            IFS=. read -r -a before <<< "$old"
+            IFS=. read -r -a after <<< "$new"
+            for part in 0 1 2 3; do
+                a=${before[$part]:-0}; b=${after[$part]:-0}
+                # Avoid shell integer overflow from malformed metadata.
+                if (( ${#a} > 8 || ${#b} > 8 )); then break; fi
+                if (( 10#$b > 10#$a )); then outcome='Upgraded'; break; fi
+                if (( 10#$b < 10#$a )); then outcome='Downgraded'; break; fi
+            done
+        fi
+    fi
+    printf '%s %s: %s -> %s\n' "$outcome" "$name" "$old" "$new"
+}
+
 install_bundles() {
     local source=$1 i name target identifier
+    local -a outcomes=()
     destination=$2
     mkdir -p "$destination"
     # Check every target before changing any installed bundle.
@@ -136,6 +164,7 @@ install_bundles() {
     mkdir "$transaction/new" "$transaction/old"
     for i in "${selected[@]}"; do
         name="${NAMES[$i]}.saver"
+        outcomes+=("$(installation_outcome "$destination/$name" "$source/$name" "${NAMES[$i]}")")
         ditto "$source/$name" "$transaction/new/$name"
         /usr/bin/codesign --verify --strict "$transaction/new/$name"
     done
@@ -149,9 +178,9 @@ install_bundles() {
             had_old+=(0)
         fi
         mv "$transaction/new/$name" "$destination/$name"
-        echo "Installed ${NAMES[$i]}"
     done
     committed=1
+    printf '%s\n' "${outcomes[@]}"
 }
 
 main() {

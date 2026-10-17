@@ -165,11 +165,32 @@ esac
         self.assertTrue(unrelated.is_dir())
         self.assert_clean()
 
+    def test_outcome_summaries(self):
+        result = self.run_installer()
+        self.assert_success(result)
+        self.assertIn("Installed Dapple: none -> 0.8.1", result.stdout)
+        untouched = self.dest / "Commonplace.saver"
+        untouched.mkdir(); (untouched / "keep").write_text("AI pack")
+        for old, action, shown in [("0.7.0", "Upgraded", "0.7.0"), ("0.8.1", "Reinstalled", "0.8.1"),
+                                   ("0.9.0", "Downgraded", "0.9.0"), (None, "Updated", "unknown"),
+                                   ("malformed\nmetadata", "Updated", "unknown")]:
+            with self.subTest(old=old):
+                plist = self.dest / "Dapple.saver/Contents/Info.plist"
+                data = plistlib.loads(plist.read_bytes())
+                data.pop("CFBundleShortVersionString", None)
+                if old is not None: data["CFBundleShortVersionString"] = old
+                plist.write_bytes(plistlib.dumps(data))
+                result = self.run_installer()
+                self.assert_success(result)
+                self.assertIn(f"{action} Dapple: {shown} -> 0.8.1", result.stdout)
+                self.assertEqual((untouched / "keep").read_text(), "AI pack")
+
     def test_checksum_failure_keeps_old_install(self):
         shutil.copytree(self.bundle, self.dest / "Dapple.saver")
         (self.case / "SHA256SUMS").write_text(f"{'0' * 64}  {self.asset.name}\n")
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("checksum mismatch", result.stderr)
         self.assertTrue((self.dest / "Dapple.saver").exists())
         self.assert_clean()
@@ -182,6 +203,7 @@ esac
             plistlib.dump({"CFBundleIdentifier": "unrelated.saver"}, file)
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("unrelated bundle", result.stderr)
         self.assertIn(b"unrelated.saver", plist.read_bytes())
         self.assert_clean()
@@ -200,6 +222,7 @@ mv() {
 }
 ''')
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertEqual(marker.read_text(), "keep me")
         self.assert_clean()
 
@@ -209,6 +232,7 @@ mv() {
         self.write_checksum()
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("Unsafe path", result.stderr)
         self.assertEqual(list(self.dest.iterdir()), [])
         self.assert_clean()
@@ -237,6 +261,7 @@ mv() {
 }
 ''')
                 self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn(" -> ", result.stdout)
                 self.assertFalse((self.dest / "Flourish.saver").exists())
                 if existing:
                     self.assertEqual((self.dest / "Dapple.saver/old-file").read_text(), "original")
@@ -253,12 +278,14 @@ mv() {
         self.write_checksum()
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("symbolic link", result.stderr)
         self.assert_clean()
 
     def test_invalid_version_rejected(self):
         result = self.run_installer(["--version", "../../main"])
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("Expected a stable version", result.stderr)
 
     def test_standard_pack_rejects_commonplace(self):
@@ -268,6 +295,7 @@ mv() {
         self.write_checksum()
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("unrecognized screen savers", result.stderr)
         self.assertEqual(list(self.dest.iterdir()), [])
         self.assert_clean()
@@ -378,6 +406,23 @@ install_bundles() { install_to_path "$1" "$FIXTURE_SAVERS" "$FIXTURE_APPS"; }
             self.assertFalse((destination / name / "old-marker").exists())
         self.assert_clean()
 
+    def test_ai_outcome_summaries(self):
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("Commonplace.saver", "Screensavers AI Helper.app"):
+            self.assertIn(f"Installed {name}: none -> 0.9.0", result.stdout)
+        for old, action, shown in [("0.8.0", "Upgraded", "0.8.0"), ("0.9.0", "Reinstalled", "0.9.0"),
+                                   (None, "Updated", "unknown"), ("broken", "Updated", "unknown")]:
+            for destination, name in [(self.savers, "Commonplace.saver"), (self.apps, "Screensavers AI Helper.app")]:
+                plist = destination / name / "Contents/Info.plist"
+                data = plistlib.loads(plist.read_bytes()); data.pop("CFBundleShortVersionString", None)
+                if old is not None: data["CFBundleShortVersionString"] = old
+                plist.write_bytes(plistlib.dumps(data))
+            result = self.run_installer()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in ("Commonplace.saver", "Screensavers AI Helper.app"):
+                self.assertIn(f"{action} {name}: {shown} -> 0.9.0", result.stdout)
+
     def test_ai_pack_rejects_extra_standard_saver(self):
         extra = self.case / "Years in Bloom.saver"
         shutil.copytree(self.root / "Commonplace.saver", extra)
@@ -385,6 +430,7 @@ install_bundles() { install_to_path "$1" "$FIXTURE_SAVERS" "$FIXTURE_APPS"; }
         self.checksum()
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("unrecognized bundles", result.stderr)
         self.assertEqual(list(self.savers.iterdir()), [])
         self.assertEqual(list(self.apps.iterdir()), [])
@@ -398,6 +444,7 @@ install_bundles() { install_to_path "$1" "$FIXTURE_SAVERS" "$FIXTURE_APPS"; }
 mv() { if [[ "$1" == */new/"Screensavers AI Helper.app" ]]; then return 1; fi; command mv "$@"; }
 ''')
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         for destination,name in [(self.savers,"Commonplace.saver"),(self.apps,"Screensavers AI Helper.app")]:
             self.assertEqual((destination / name / "old-marker").read_text(), "original")
         self.assert_clean()
@@ -407,6 +454,7 @@ mv() { if [[ "$1" == */new/"Screensavers AI Helper.app" ]]; then return 1; fi; c
 mv() { if [[ "$1" == */new/"Screensavers AI Helper.app" ]]; then return 1; fi; command mv "$@"; }
 ''')
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertEqual(list(self.savers.iterdir()), [])
         self.assertEqual(list(self.apps.iterdir()), [])
         self.assert_clean()
@@ -417,6 +465,7 @@ mv() { if [[ "$1" == */new/"Screensavers AI Helper.app" ]]; then return 1; fi; c
         (target / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier":"unrelated.app"}))
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("unrelated bundle", result.stderr)
         self.assertEqual(list(self.savers.iterdir()), [])
         self.assert_clean()
@@ -428,6 +477,7 @@ mv() { if [[ "$1" == */new/"Screensavers AI Helper.app" ]]; then return 1; fi; c
         self.checksum()
         result = self.run_installer(["--verify-only"])
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertIn("missing", result.stderr)
         self.assert_clean()
 
@@ -476,6 +526,7 @@ esac
         (self.case / "SHA256SUMS").write_text("0" * 64+"  "+self.asset.name+"\n")
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" -> ", result.stdout)
         self.assertEqual(list(self.savers.iterdir()), [])
         self.assertEqual(list(self.apps.iterdir()), [])
         self.assert_clean()
