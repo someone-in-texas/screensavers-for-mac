@@ -59,4 +59,22 @@ func runResourceSoakTests(cycles: Int = 12) {
         expect(released == nil,"scene ownership releases after alternating host cycle \(cycle), seed=42, 640x400")
     }
     host.sublayers?.forEach { $0.removeFromSuperlayer() }
+    let suite = "screensavers.resource-soak.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName:suite)!
+    defer { defaults.removePersistentDomain(forName:suite) }
+    for cycle in 0..<cycles {
+        weak var releasedController: NSWindowController?
+        weak var releasedWindow: NSWindow?
+        autoreleasepool {
+            let kind: SaverKind = cycle % 2 == 0 ? .lattice:.yearsInBloom
+            let store = SettingsStore(kind,defaults:defaults)
+            let panel: NSWindowController & SaverConfiguration = kind == .lattice
+                ? ConfigurationController(store:store,changed:{ _ in }) : BloomConfiguration(store:store,changed:{ _ in })
+            releasedController = panel;releasedWindow = panel.window
+            panel.prepareForPresentation();panel.window?.orderFront(nil)
+            panel.dismiss(returnCode:.cancel)
+        }
+        expect(releasedController == nil && releasedWindow == nil,"Options controller, window and observers release after cycle \(cycle)")
+    }
+    print("Resource ownership: \(cycles) scene switches and \(cycles) Options owners released")
 }

@@ -45,6 +45,12 @@ final class MockTransport: TileTransport {
 runSettingsRecoveryTests()
 runFieldRecoveryTests()
 
+// Scene fixtures own their preferences independently of the focused settings suite.
+let sceneSuite = "screensavers.scene-tests.\(UUID().uuidString)"
+let sceneDefaults = UserDefaults(suiteName: sceneSuite)!
+defer { sceneDefaults.removePersistentDomain(forName: sceneSuite) }
+let sceneStore = SettingsStore(.cityDrift, defaults: sceneDefaults)
+
 // Wall time and DST use Calendar + IANA zones, not a table of offsets.
 expect(ClockCity.all.count == 20, "clock catalog size")
 expect(ClockCity.all.allSatisfy { TimeZone(identifier: $0.identifier) != nil }, "valid IANA identifiers")
@@ -123,17 +129,17 @@ let recent = Array(MapCity.all.prefix(8).map(\.name))
 expect(!recent.contains(MapCity.choose(recent: recent, randomIndex: { _ in 0 }).name), "recent cities avoided")
 
 // Session restart selects a new public city even when macOS reuses a view instance.
-let restarted = CityDriftScene(store: b, networkEnabled: false)
+let restarted = CityDriftScene(store: sceneStore, networkEnabled: false)
 restarted.start(); let initialCity = restarted.city; restarted.stop(); restarted.start()
 expect(restarted.city != initialCity, "reused view avoids previous session city")
 restarted.stop()
-let fixedScene = CityDriftScene(store: b, networkEnabled: false, city: MapCity.all[0])
+let fixedScene = CityDriftScene(store: sceneStore, networkEnabled: false, city: MapCity.all[0])
 fixedScene.start(); fixedScene.stop(); fixedScene.start()
 expect(fixedScene.city == MapCity.all[0], "explicit preview city stays fixed")
 fixedScene.stop()
 
 // Simulate twelve minutes without rendering or live network; include slow/paused camera.
-let touring = CityDriftScene(store: b, networkEnabled: false)
+let touring = CityDriftScene(store: sceneStore, networkEnabled: false)
 var paused = SaverSettings(); paused.speed = 0; touring.apply(paused); touring.start()
 var visited = [touring.city.name]
 for frame in 0...2884 {
@@ -148,7 +154,7 @@ fixedScene.start()
 for frame in 0...2000 { fixedScene.advance(time: Double(frame) / 4) }
 expect(fixedScene.city == MapCity.all[0], "explicit preview city does not auto-cycle")
 fixedScene.stop()
-let delayed = CityDriftScene(store: b, networkEnabled: false)
+let delayed = CityDriftScene(store: sceneStore, networkEnabled: false)
 delayed.start(); let delayedCity = delayed.city
 delayed.advance(time: 0); delayed.advance(time: 120.75)
 expect(delayed.city == delayedCity, "outgoing city remains until the transition deadline")
@@ -157,7 +163,7 @@ expect(delayed.city != delayedCity, "city deadline follows elapsed time rather t
 delayed.stop()
 
 // The real layer renderer consumes backing pixels, retaining 256-pixel tile detail.
-let crisp = CityDriftScene(store: b, networkEnabled: false, city: MapCity.all[0])
+let crisp = CityDriftScene(store: sceneStore, networkEnabled: false, city: MapCity.all[0])
 crisp.useFixture(TileCache.decode(tilePNG())!); crisp.start()
 let root = CALayer(); root.contentsScale = 2
 let logical = CGSize(width: 2560, height: 1440)
@@ -179,7 +185,7 @@ let glyph = bitmap(width: 256, height: 256)!
 glyph.setFillColor(NSColor.white.cgColor); glyph.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
 glyph.setFillColor(NSColor.black.cgColor); glyph.fill(CGRect(x: 64, y: 64, width: 128, height: 128))
 for palette in [MapPalette.blueprint, .night, .terminal] {
-    let scene = CityDriftScene(store: b, networkEnabled: false, city: MapCity.all[0])
+    let scene = CityDriftScene(store: sceneStore, networkEnabled: false, city: MapCity.all[0])
     scene.useFixture(glyph.makeImage()!); scene.start()
     var settings = SaverSettings(); settings.palette = palette; settings.intensity = 1; settings.speed = 0
     scene.apply(settings)
@@ -230,7 +236,7 @@ let flat = bitmap(width: 256, height: 256)!
 flat.setFillColor(NSColor(white: 0.8, alpha: 1).cgColor); flat.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
 for palette in MapPalette.allCases {
     for scale in [CGFloat(1), 1.5, 2] {
-        let scene = CityDriftScene(store: b, networkEnabled: false, city: MapCity.all[0])
+        let scene = CityDriftScene(store: sceneStore, networkEnabled: false, city: MapCity.all[0])
         scene.useFixture(flat.makeImage()!); scene.start()
         var settings = SaverSettings(); settings.palette = palette; settings.labels = false; settings.vignette = false
         scene.apply(settings)
@@ -314,7 +320,7 @@ expect(visitDone && cachedVisit == nil, "corrupt cached city is not presented as
 visitDisk.write(usable, id: visitTiles[0])
 
 var traditionalSettings = SaverSettings(); traditionalSettings.mapStyle = .traditional
-let cachedStart = CityDriftScene(store: b, networkEnabled: false, starterMaps: starterMaps, visitCache: visitCache)
+let cachedStart = CityDriftScene(store: sceneStore, networkEnabled: false, starterMaps: starterMaps, visitCache: visitCache)
 let startupRoot = CALayer(); startupRoot.bounds = CGRect(origin: .zero, size: smallViewport)
 cachedStart.apply(traditionalSettings); cachedStart.start()
 CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -337,7 +343,7 @@ CATransaction.commit(); cachedStart.stop()
 
 // Queued cache reads must not change a stopped or resized scene.
 let onlyTokyo = StarterMaps(cities: starterMaps.cities.filter { $0.name == "Tokyo" })
-let cancelledStartup = CityDriftScene(store: b, networkEnabled: false, starterMaps: onlyTokyo, visitCache: visitCache)
+let cancelledStartup = CityDriftScene(store: sceneStore, networkEnabled: false, starterMaps: onlyTokyo, visitCache: visitCache)
 let cancelledRoot = CALayer(); cancelledRoot.bounds = CGRect(origin: .zero, size: smallViewport)
 cancelledStartup.apply(traditionalSettings); cancelledStartup.start()
 _ = cancelledStartup.updateLayer(cancelledRoot, size: smallViewport, time: 0, date: fixed)
@@ -346,7 +352,7 @@ var drained = false
 visitCache.prepare(candidates: [], viewport: smallViewport) { _ in drained = true }
 waitUntil { drained }
 expect(cancelledStartup.city.name == "Tokyo", "stopped scene rejects queued startup-cache selection")
-let resizedStartup = CityDriftScene(store: b, networkEnabled: false, starterMaps: onlyTokyo, visitCache: visitCache)
+let resizedStartup = CityDriftScene(store: sceneStore, networkEnabled: false, starterMaps: onlyTokyo, visitCache: visitCache)
 resizedStartup.apply(traditionalSettings); resizedStartup.start()
 _ = resizedStartup.updateLayer(cancelledRoot, size: smallViewport, time: 0, date: fixed)
 _ = resizedStartup.updateLayer(cancelledRoot, size: CGSize(width: 1000, height: 800), time: 0.01, date: fixed)
@@ -357,7 +363,7 @@ expect(resizedStartup.city.name == "Tokyo", "resize rejects a cached city that o
 resizedStartup.stop()
 
 // Crossfade the complete outgoing scene instead of fading to an empty tile grid.
-let crossfade = CityDriftScene(store: b, networkEnabled: false, starterMaps: .empty)
+let crossfade = CityDriftScene(store: sceneStore, networkEnabled: false, starterMaps: .empty)
 crossfade.useFixture(flat.makeImage()!); crossfade.start()
 let transitionRoot = CALayer(); transitionRoot.bounds = CGRect(origin: .zero, size: smallViewport)
 CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -370,7 +376,7 @@ _ = crossfade.updateLayer(transitionRoot, size: smallViewport, time: 243, date: 
 expect(transitionRoot.sublayers?.count == 3, "completed crossfade releases outgoing map memory")
 CATransaction.commit(); crossfade.stop()
 
-let offlineTour = CityDriftScene(store: b, networkEnabled: false, starterMaps: starterMaps)
+let offlineTour = CityDriftScene(store: sceneStore, networkEnabled: false, starterMaps: starterMaps)
 let offlineRoot = CALayer(); offlineRoot.bounds = CGRect(origin: .zero, size: smallViewport)
 offlineTour.apply(traditionalSettings); offlineTour.start()
 CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -384,7 +390,7 @@ CATransaction.commit(); offlineTour.stop()
 // Test the actual default, empty-cache first frame across host lifecycle and
 // backing-scale changes, not just a fixed 641-pixel fixture viewport.
 for scale in [CGFloat(1), 2] {
-    let scene = CityDriftScene(store: b, networkEnabled: false, starterMaps: starterMaps, visitCache: CityVisitCache(cache: TileCache(directory: temp.appendingPathComponent("empty-start"))))
+    let scene = CityDriftScene(store: sceneStore, networkEnabled: false, starterMaps: starterMaps, visitCache: CityVisitCache(cache: TileCache(directory: temp.appendingPathComponent("empty-start"))))
     let root = CALayer(); root.contentsScale = scale
     let previewSize = CGSize(width: 280, height: 180)
     _ = scene.updateLayer(root, size: previewSize, time: 0, date: fixed) // host lays out before start
@@ -416,7 +422,7 @@ for scale in [CGFloat(1), 2] {
 // the displayed map; fullscreen resize must keep a whole outgoing image covered.
 let slowTransport = MockTransport()
 let slowDisk = TileCache(directory: temp.appendingPathComponent("slow-scene"))
-let slowScene = CityDriftScene(store: b, city: paris, starterMaps: starterMaps, tileCache: slowDisk, tileTransport: slowTransport)
+let slowScene = CityDriftScene(store: sceneStore, city: paris, starterMaps: starterMaps, tileCache: slowDisk, tileTransport: slowTransport)
 slowScene.apply(traditionalSettings); slowScene.start()
 let slowRoot = CALayer(); slowRoot.contentsScale = 2
 let tinySize = CGSize(width: 128, height: 100)
@@ -447,7 +453,7 @@ expect(slowRoot.sublayers?.count == 4 && slowRoot.sublayers?.last?.opacity == 1 
 slowScene.stop()
 
 let vectorTransport = MockTransport()
-let vectorScene = CityDriftScene(store: b, starterMaps: starterMaps, tileCache: slowDisk, tileTransport: vectorTransport)
+let vectorScene = CityDriftScene(store: sceneStore, starterMaps: starterMaps, tileCache: slowDisk, tileTransport: vectorTransport)
 var offlineOnly = SaverSettings(); offlineOnly.mapStyle = .lines; vectorScene.apply(offlineOnly)
 vectorScene.start(); let vectorRoot = CALayer()
 for time in [0.0, 2, 241.5, 244, 484, 487] { _ = vectorScene.updateLayer(vectorRoot, size: smallViewport, time: time, date: fixed) }
@@ -457,7 +463,7 @@ vectorScene.stop()
 
 // Every combination of independent detail controls is honored by actual layers.
 for city in starterMaps.catalog {
-    let scene = CityDriftScene(store: b, networkEnabled: false, city: city, starterMaps: starterMaps)
+    let scene = CityDriftScene(store: sceneStore, networkEnabled: false, city: city, starterMaps: starterMaps)
     let root = CALayer(); root.contentsScale = 2; scene.start()
     for mask in 0..<16 {
         var options = SaverSettings(); options.mapStyle = .lines
