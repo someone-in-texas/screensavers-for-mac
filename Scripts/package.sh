@@ -7,7 +7,7 @@ ARCH="${ARCH:-arm64}"
 mkdir -p dist
 stage=$(mktemp -d "${TMPDIR:-/tmp}/screensavers-package.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
-for name in 'World Clock Room' 'City Drift' 'Voxel Cosmos' 'Paper Sky' 'Dapple' 'Flourish' 'Lattice' 'Strawberry Fields Forever' 'Good Research Takes Time' 'Years in Bloom'; do
+for name in 'World Clock Room' 'City Drift' 'Voxel Cosmos' 'Paper Sky' 'Dapple' 'Flourish' 'Lattice' 'Strawberry Fields Forever' 'Good Research Takes Time' 'Years in Bloom' 'Diagonals' 'Collection Shuffle'; do
     ditto "build/products/$name.saver" "$stage/$name.saver"
     if [[ -n "${SIGNING_IDENTITY:-}" ]]; then
         codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$stage/$name.saver"
@@ -16,11 +16,19 @@ for name in 'World Clock Room' 'City Drift' 'Voxel Cosmos' 'Paper Sky' 'Dapple' 
     fi
     codesign --verify --strict --verbose=2 "$stage/$name.saver"
 done
+ditto 'build/products/Screensavers for Mac.app' "$stage/Screensavers for Mac.app"
+if [[ -n "${SIGNING_IDENTITY:-}" ]]; then
+    codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$stage/Screensavers for Mac.app"
+else
+    codesign --force --sign - "$stage/Screensavers for Mac.app"
+fi
+codesign --verify --strict "$stage/Screensavers for Mac.app"
 cat > "$stage/Install.txt" <<'NOTE'
 Screensavers for Mac
 Apple Silicon · macOS 14.6 or later
 
 Double-click each .saver and choose installation for this user.
+Drag Screensavers for Mac.app to Applications for native previews and Options.
 Then open System Settings > Wallpaper > Screen Saver (or Screen Saver on older macOS).
 Under Other > Show All, select a saver and use Options / Screen Saver Options to configure it.
 
@@ -28,7 +36,7 @@ If an ad-hoc build is blocked, use System Settings > Privacy & Security > Open A
 for the specific downloaded saver after checking its source and SHA-256 checksum.
 Never disable Gatekeeper globally.
 
-These ten screen savers work without AI. Commonplace and Screensavers AI Helper
+These twelve screen savers work without AI. Commonplace and Screensavers AI Helper
 are distributed in the separate AI pack. No account is needed for this pack.
 
 Source, troubleshooting, signing status and license:

@@ -21,7 +21,7 @@ City Drift also bundles simplified OpenStreetMap **vector map data** for Paris,
 Boston and Tokyo, obtained via the Overpass API. The editable derivative database,
 source timestamps, processing details, attribution and ODbL 1.0 license are in
 [Assets/StarterMaps](Assets/StarterMaps/README.md) and accompany the installed map
-saver. This dataset is licensed under ODbL 1.0, not MIT. These are separately
+saver, Collection Shuffle and the preview apps. This dataset is licensed under ODbL 1.0, not MIT. These are separately
 rendered roads, street names, water/park geometry and named places; no standard raster tile archive is distributed.
 Overpass is used only by the explicit maintainer refresh script, never at runtime.
 

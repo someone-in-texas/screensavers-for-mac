@@ -13,6 +13,7 @@ final class HelperDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let reset = NSButton(title:"Start a New Notebook…",target:nil,action:nil)
     private let export = NSButton(title:"Export Metadata…",target:nil,action:nil)
     private let reveal = NSButton(title:"Show Local Archive",target:nil,action:nil)
+    private var archiveController: NotebookArchiveController?
     private var production = false
     private var commonplaceSettings: CommonplaceSettings {
         let url = CommonplaceArchive.applicationURL.appendingPathComponent("preferences.json")
@@ -74,6 +75,10 @@ final class HelperDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             status.stringValue = "Open Commonplace Options and choose Set Up ChatGPT to connect this helper. The standard collection works without AI."
         }
+        if production {
+            let manage = NSButton(title:"Manage Notebooks…", target:self, action:#selector(manageNotebooks))
+            manage.bezelStyle = .rounded; stack.addArrangedSubview(manage)
+        }
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     private func refresh() {
@@ -130,6 +135,10 @@ final class HelperDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.status.stringValue = "Archive metadata exported."
             } catch { self.status.stringValue = error.localizedDescription }
         }
+    }
+    @objc private func manageNotebooks() {
+        if archiveController == nil { archiveController = NotebookArchiveController(archive:notebook.archive) }
+        archiveController?.showWindow(nil); archiveController?.window?.makeKeyAndOrderFront(nil)
     }
     @objc private func showArchive() { NSWorkspace.shared.open(notebook.archive.root) }
     @objc private func cancelAction() { session?.cancel() }

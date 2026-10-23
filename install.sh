@@ -3,8 +3,10 @@
 set -euo pipefail
 
 REPOSITORY=https://github.com/someone-in-texas/screensavers-for-mac
-NAMES=('World Clock Room' 'City Drift' 'Voxel Cosmos' 'Paper Sky' 'Dapple' 'Flourish' 'Lattice' 'Strawberry Fields Forever' 'Good Research Takes Time' 'Years in Bloom')
-IDS=(worldclockroom citydrift voxelcosmos papersky dapple flourish lattice strawberryfieldsforever goodresearchtakestime yearsinbloom)
+NAMES=('World Clock Room' 'City Drift' 'Voxel Cosmos' 'Paper Sky' 'Dapple' 'Flourish' 'Lattice' 'Strawberry Fields Forever' 'Good Research Takes Time' 'Years in Bloom' 'Diagonals' 'Collection Shuffle' 'Screensavers for Mac')
+IDS=(worldclockroom citydrift voxelcosmos papersky dapple flourish lattice strawberryfieldsforever goodresearchtakestime yearsinbloom diagonals collectionshuffle collection)
+transactions=()
+destinations=()
 work=''
 transaction=''
 destination=''
@@ -19,8 +21,8 @@ usage() {
 Usage: bash install.sh [--version VERSION] [--verify-only]
 
 Downloads the latest published stable release, or a specific version (e.g. 0.8.1).
-Installs its screen savers for the current user, replacing matching collection
-bundles while preserving settings and cached maps. Requires Apple Silicon and
+Installs its screen savers and optional collection preview app for the current user, replacing matching collection
+bundles while preserving settings and cached maps. The preview app goes in ~/Applications. Requires Apple Silicon and
 macOS 14.6+. No sudo, Homebrew, Git, or developer tools required.
 
   --version VERSION  Install this release instead of the latest (v prefix optional).
@@ -34,24 +36,29 @@ or remove quarantine attributes. Releases may be ad-hoc signed, not notarized.
 EOF
 }
 
+bundle_name() {
+    local extension=saver
+    [[ "${IDS[$1]}" != collection ]] || extension=app
+    printf '%s.%s' "${NAMES[$1]}" "$extension"
+}
+
 cleanup() {
-    local status=$? i name recovery_failed=0
+    local status=$? position i name stage dest recovery_failed=0
     trap - EXIT INT TERM
-    if [[ -n "$transaction" && "$committed" == 0 ]]; then
-        for ((i=${#touched[@]}-1; i>=0; i--)); do
-            name=${touched[$i]}
-            if [[ -e "$transaction/old/$name" ]]; then
-                rm -rf "$destination/$name" && mv "$transaction/old/$name" "$destination/$name" || recovery_failed=1
-            elif [[ "${had_old[$i]}" == 0 && ! -e "$transaction/new/$name" ]]; then
-                rm -rf "$destination/$name" || recovery_failed=1
+    if [[ "$committed" == 0 ]]; then
+        for ((position=${#touched[@]}-1; position>=0; position--)); do
+            i=${touched[$position]}; name=$(bundle_name "$i"); stage=${transactions[$i]}; dest=${destinations[$i]}
+            if [[ -e "$stage/old/$name" ]]; then
+                rm -rf "$dest/$name" && mv "$stage/old/$name" "$dest/$name" || recovery_failed=1
+            elif [[ "${had_old[$i]}" == 0 && ! -e "$stage/new/$name" ]]; then
+                rm -rf "$dest/$name" || recovery_failed=1
             fi
         done
     fi
     if [[ "$recovery_failed" == 1 ]]; then
-        echo "Restore failed. Previous bundles are retained at: $transaction/old" >&2
-        status=1
-    elif [[ -n "$transaction" ]]; then
-        rm -rf "$transaction"
+        echo "Restore failed. Previous bundles remain in: ${transactions[*]}" >&2; status=1
+    elif (( ${#transactions[@]} > 0 )); then
+        for stage in "${transactions[@]}"; do rm -rf "$stage"; done
     fi
     [[ -z "$work" ]] || rm -rf "$work"
     exit "$status"
@@ -92,10 +99,10 @@ verify_archive() {
 }
 
 validate_bundles() {
-    local source=$1 version=$2 i bundle plist executable identifier actual_version architecture count=0
+    local source=$1 version=$2 i bundle plist executable identifier actual_version architecture expected_type count=0
     selected=()
     for ((i=0; i<${#NAMES[@]}; i++)); do
-        bundle="$source/${NAMES[$i]}.saver"
+        bundle="$source/$(bundle_name "$i")"
         [[ -e "$bundle" ]] || continue
         plist="$bundle/Contents/Info.plist"
         identifier=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")
@@ -108,11 +115,12 @@ validate_bundles() {
         /usr/bin/codesign --verify --strict "$bundle"
         # /usr/bin/lipo is a developer-tools shim on a clean Mac; file is standalone.
         architecture=$(/usr/bin/file -b "$bundle/Contents/MacOS/$executable")
-        [[ "$architecture" == 'Mach-O 64-bit bundle arm64' || "$architecture" == *'[arm64:Mach-O 64-bit bundle arm64]'* ]] || fail "Expected an arm64 screen saver bundle: $bundle"
+        expected_type=bundle; [[ "${IDS[$i]}" != collection ]] || expected_type=executable
+        [[ "$architecture" == "Mach-O 64-bit $expected_type arm64" || "$architecture" == *"[arm64:Mach-O 64-bit $expected_type arm64]"* ]] || fail "Expected an arm64 $expected_type: $bundle"
         selected+=("$i")
     done
     # Older releases may contain fewer savers, but never silently ignore unknown ones.
-    for bundle in "$source"/*.saver; do
+    for bundle in "$source"/*.saver "$source"/*.app; do
         [[ -e "$bundle" ]] || continue
         count=$((count+1))
     done
@@ -147,37 +155,29 @@ installation_outcome() {
 }
 
 install_bundles() {
-    local source=$1 i name target identifier
+    local source=$1 saver_destination=$2 app_destination=${3:-"$HOME/Applications"} i name target identifier stage dest
     local -a outcomes=()
-    destination=$2
-    mkdir -p "$destination"
-    # Check every target before changing any installed bundle.
     for i in "${selected[@]}"; do
-        target="$destination/${NAMES[$i]}.saver"
-        [[ ! -L "$target" ]] || fail "Refusing to replace a symbolic link: $target"
+        dest=$saver_destination; [[ "${IDS[$i]}" != collection ]] || dest=$app_destination
+        destinations[$i]=$dest; name=$(bundle_name "$i"); target="$dest/$name"
+        [[ ! -L "$dest" && ! -L "$target" ]] || fail "Refusing to replace a symbolic link: $target"
         if [[ -e "$target" ]]; then
             identifier=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$target/Contents/Info.plist")
             [[ "$identifier" == "com.someoneintexas.screensavers.${IDS[$i]}" ]] || fail "Refusing to replace unrelated bundle: $target"
         fi
     done
-    transaction=$(mktemp -d "$destination/.screensavers-install.XXXXXX")
-    mkdir "$transaction/new" "$transaction/old"
     for i in "${selected[@]}"; do
-        name="${NAMES[$i]}.saver"
-        outcomes+=("$(installation_outcome "$destination/$name" "$source/$name" "${NAMES[$i]}")")
-        ditto "$source/$name" "$transaction/new/$name"
-        /usr/bin/codesign --verify --strict "$transaction/new/$name"
+        dest=${destinations[$i]}; name=$(bundle_name "$i")
+        outcomes+=("$(installation_outcome "$dest/$name" "$source/$name" "${NAMES[$i]}")")
+        mkdir -p "$dest"; stage=$(mktemp -d "$dest/.screensavers-install.XXXXXX"); transactions[$i]=$stage
+        mkdir "$stage/new" "$stage/old"
+        ditto "$source/$name" "$stage/new/$name"
+        /usr/bin/codesign --verify --strict "$stage/new/$name"
     done
     for i in "${selected[@]}"; do
-        name="${NAMES[$i]}.saver"
-        touched+=("$name")
-        if [[ -e "$destination/$name" ]]; then
-            had_old+=(1)
-            mv "$destination/$name" "$transaction/old/$name"
-        else
-            had_old+=(0)
-        fi
-        mv "$transaction/new/$name" "$destination/$name"
+        dest=${destinations[$i]}; name=$(bundle_name "$i"); stage=${transactions[$i]}; touched+=("$i")
+        if [[ -e "$dest/$name" ]]; then had_old[$i]=1; mv "$dest/$name" "$stage/old/$name"; else had_old[$i]=0; fi
+        mv "$stage/new/$name" "$dest/$name"
     done
     committed=1
     printf '%s\n' "${outcomes[@]}"
@@ -216,7 +216,9 @@ main() {
     mkdir "$work/extracted"
     unzip -q "$work/$asset" -d "$work/extracted"
     validate_bundles "$work/extracted" "$version"
-    echo "Verified ${#selected[@]} savers from $tag (checksum, bundle identities, signatures, and architecture)."
+    local saver_count=0
+    for i in "${selected[@]}"; do [[ "${IDS[$i]}" == collection ]] || saver_count=$((saver_count+1)); done
+    echo "Verified $saver_count savers from $tag (checksum, bundle identities, signatures, and architecture)."
     echo 'Signature verification checks integrity; it does not establish Apple notarization.'
     if [[ "$verify_only" == 1 ]]; then
         echo 'Verification complete. Nothing installed.'

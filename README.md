@@ -1,7 +1,11 @@
 # Screensavers for Mac
 
 Native macOS screen savers that turn idle displays into imaginative, ever-changing worlds.
-Built with Swift, AppKit, Core Graphics, and Core Animation. No browser runtime. Standard savers need no dependencies; the optional AI pack uses a separate helper.
+Built with Swift, AppKit, Core Graphics, Core Animation, and Metal. No browser runtime. Standard savers need no dependencies; the optional AI pack uses a separate helper.
+
+This checkout contains the unreleased 1.0 work. Diagonals, Collection Shuffle and the
+collection preview app are available through [local builds](#build-and-preview);
+the installers below download the latest published release.
 
 <!-- recommended-install:start -->
 **Recommended: install from Terminal** · Apple Silicon · macOS 14.6+
@@ -12,10 +16,11 @@ Quit System Settings and stop any running screen saver, then run:
 curl -fsSL https://raw.githubusercontent.com/someone-in-texas/screensavers-for-mac/main/install.sh | bash /dev/stdin
 ```
 
-**Standard pack — ten screen savers:** Years in Bloom, World Clock Room,
-City Drift, Voxel Cosmos, Paper Sky, Dapple, Flourish, Lattice,
-Strawberry Fields Forever, and Good Research Takes Time.
-Installs them in `~/Library/Screen Savers`. **Commonplace and Screensavers AI Helper
+**Standard pack — twelve screen savers:** City Drift, Diagonals, Years in Bloom,
+World Clock Room, Voxel Cosmos, Paper Sky, Dapple, Flourish, Lattice,
+Strawberry Fields Forever, Good Research Takes Time, and Collection Shuffle.
+Installs them in `~/Library/Screen Savers`, plus **Screensavers for Mac** in
+`~/Applications` for native previews and Options. **Commonplace and Screensavers AI Helper
 are not included**; use the separate AI installer below for those two items.
 
 Downloads and verifies the published release, then installs or updates its savers
@@ -36,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/someone-in-texas/screensavers-for-m
 ```
 
 Installs only **Commonplace** in `~/Library/Screen Savers` and **Screensavers AI Helper**
-in `~/Applications`, preserving notebook archives and preferences. The ten standard
+in `~/Applications`, preserving notebook archives and preferences. The standard
 savers use the main installer above; run both commands to install both packs.
 
 The AI installer does not launch the helper or connect an account. In Commonplace Options, choose **Set Up ChatGPT** when ready. The starter
@@ -49,7 +54,33 @@ Append `--verify-only` to validate without installing.
 
 [Installation details and DMG alternative](#install) · [Latest release](https://github.com/someone-in-texas/screensavers-for-mac/releases/latest)
 
-## Years in Bloom — new in 0.9
+## City Drift
+
+Drift through the street patterns of 64 cities, drawn as crisp online vector maps.
+Choose six palettes and independently show street labels, water, parks, and points
+of interest. A new city arrives about every two minutes. No API key required.
+
+Bundled Paris, Boston, and Tokyo maps provide an offline fallback when a complete
+cached map is unavailable. Traditional OpenStreetMap imagery is also available. Select **Line map ·
+3 cities · Offline** for a completely offline experience.
+
+![City Drift: London in the default Paper palette, © OpenStreetMap contributors](docs/images/city-drift.png)
+
+[More map styles](docs/images/city-drift-online.png) · [Map sources and caching](docs/MAPS_AND_PERFORMANCE.md).
+Map data and imagery © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+## Diagonals
+
+Flowing diagonal ribbons, woven threads, printed paper and luminous color.
+Fourteen curated compositions offer a starting point; explore palettes, geometry,
+materials, motifs and motion in a native live preview. Save your own compositions
+or import/export appearance presets. Entirely procedural and offline.
+
+![Diagonals: Silk Aurora](docs/images/diagonals.png)
+
+[Threadwork](docs/images/diagonals-threadwork.png) · [Paper Garden](docs/images/diagonals-paper.png) · [Pixel Sunset](docs/images/diagonals-pixel.png) · [Development and art reviews](docs/1.0_IMPLEMENTATION.md)
+
+## Years in Bloom
 
 A botanical journal unfolds through spring growth, summer flowers, falling leaves
 and winter dormancy. Eighteen seeded plant archetypes grow persistent branches and
@@ -62,7 +93,7 @@ seven palettes, three speeds and seasonal emphasis shape the scene. Entirely off
 
 [Winter evergreen](docs/images/years-in-bloom-winter.png)
 
-## Commonplace — separate AI pack, new in 0.9
+## Commonplace — separate AI pack
 
 A changing physical notebook combines short fictional observations, practical lists,
 questions and callbacks with verified public-domain extracts and real CC0 archival
@@ -77,20 +108,16 @@ the separate helper adds five opening days, then one new day at a time.
 
 [Architecture, art reviews and validation](docs/0.9_IMPLEMENTATION.md) · [Rendering and motion review](docs/WEATHER_AND_HANDWRITING.md) · [AI setup and privacy](docs/AI_HELPER.md)
 
-## City Drift
+## Native previews and Collection Shuffle
 
-Drift through the street patterns of 64 cities, drawn as crisp online vector maps.
-Choose six palettes and independently show street labels, water, parks, and points
-of interest. A new city arrives about every two minutes. No API key required.
+Open **Screensavers for Mac** in Applications to browse the standard collection,
+preview fullscreen, and open each saver's Options directly. The app uses the same
+saved settings as the native bundles. Online maps are optional in the preview app.
 
-Bundled Paris, Boston, and Tokyo maps provide an immediate opening and an offline
-fallback. Traditional OpenStreetMap imagery is also available. Select **Line map ·
-3 cities · Offline** for a completely offline experience.
-
-![City Drift: online San Francisco with map details, © OpenStreetMap contributors](docs/images/city-drift.png)
-
-[More map styles](docs/images/city-drift-online.png) · [Map sources and caching](docs/MAPS_AND_PERFORMANCE.md).
-Map data and imagery © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+Choose **Collection Shuffle** in System Settings to rotate among a multi-select
+list of your favorite standard savers. Each uses its own saved Options. Set the
+time per saver from 30 seconds to 30 minutes; a single selection runs continuously.
+Commonplace remains in the separate AI pack.
 
 ## World Clock Room
 
@@ -218,10 +245,12 @@ an ad-hoc release notarized or guarantee every Mac's security policy will allow 
 
 1. Download the **DMG** from [Releases](https://github.com/someone-in-texas/screensavers-for-mac/releases).
 2. Open it and double-click each `.saver`. Choose installation for the current user.
+   Copy **Screensavers for Mac.app** to Applications for the collection preview.
+   For the AI pack, copy **Screensavers AI Helper.app** instead.
 3. Open **System Settings → Wallpaper → Screen Saver** (or **Screen Saver** on older
    macOS). Under **Other → Show All**, select a saver and open **Options / Screen Saver Options**.
 
-The standard ZIP contains ten savers. The separate AI ZIP contains Commonplace and its helper. To verify downloads, place the DMG, ZIP,
+The standard ZIP contains twelve savers and the native collection preview app. The separate AI ZIP contains Commonplace and its helper. To verify downloads, place the DMG, ZIP,
 and `SHA256SUMS` in one directory and run `shasum -a 256 -c SHA256SUMS` there.
 
 Releases without Apple signing credentials are **ad-hoc signed, not notarized**.
@@ -239,10 +268,11 @@ Use current Xcode or Apple’s Command Line Tools on an Apple Silicon Mac.
 ```sh
 git clone https://github.com/someone-in-texas/screensavers-for-mac.git
 cd screensavers-for-mac
-make build       # eleven .saver bundles, PreviewHost.app and the helper in build/products
+make build       # thirteen .saver bundles, the collection app, PreviewHost.app and the helper in build/products
 make test-options # fast settings and native Options checks, no bundle build
 make test        # deterministic offline tests, bundle loading, and renderer checks
-make preview     # switch savers, configure, resize, or save a frame
+make preview     # developer PreviewHost: configure, resize, or save a frame
+open "build/products/Screensavers for Mac.app" # native collection browser
 Scripts/build-preview.sh # build only PreviewHost.app
 Scripts/run-preview.sh   # launch it; build first if missing
 Scripts/run-preview.sh --bloom-review --offline # Years in Bloom
@@ -258,7 +288,8 @@ Settings so it can load the updated bundles.
 ## Privacy and power
 
 Strawberry Fields Forever, Good Research Takes Time, Flourish, Lattice, Dapple, Paper Sky,
-Voxel Cosmos, Years in Bloom, and World Clock Room are entirely offline.
+Voxel Cosmos, Years in Bloom, Diagonals, and World Clock Room are entirely offline.
+Collection Shuffle follows the selected savers’ network settings.
 City Drift’s online modes request OpenStreetMap tiles for the selected public city,
 never your location; offline mode makes no requests. No analytics, telemetry,
 location permission, updater, or configuration upload in the standard pack.
@@ -266,8 +297,9 @@ Commonplace plays locally saved pages offline; its separate helper contacts AI a
 archival services only after explicit setup. See [AI privacy](docs/AI_HELPER.md).
 
 Strawberry Fields Forever, Good Research Takes Time, Flourish, Lattice, Dapple, World Clock Room,
-Voxel Cosmos, Years in Bloom, and Commonplace target 30 FPS; City Drift and Paper Sky
-target 60 FPS. Geometry, textures, and map tiles are cached. See
+Voxel Cosmos, Years in Bloom, and Commonplace target 30 FPS; City Drift, Paper Sky
+and Diagonals target 60 FPS. Collection Shuffle targets 30 FPS.
+Geometry, textures, and map tiles are cached. See
 [map policies and rendering details](docs/MAPS_AND_PERFORMANCE.md).
 
 ## Contribute
@@ -287,5 +319,5 @@ Use [AGENTS.md](AGENTS.md), the [reusable skills](SKILLS.md), and the
 [agent development guide](docs/AGENT_DEVELOPMENT.md) to contribute efficiently or
 create your own standalone saver with `Scripts/new-saver.py`. Personal projects
 need not be contributed back. The [optional AI helper](docs/AI_HELPER.md) provides
-ChatGPT sign-in and daily content generation for Commonplace. The ten standard
+ChatGPT sign-in and daily content generation for Commonplace. The twelve standard
 savers do not use or require it.

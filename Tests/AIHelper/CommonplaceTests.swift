@@ -1,6 +1,7 @@
 import Foundation
 
 func testCommonplace() throws {
+    try testNotebookManagement()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("commonplace-tests-"+UUID().uuidString)
     defer { try? FileManager.default.removeItem(at:root) }
     let archive = CommonplaceArchive(root:root)
@@ -81,4 +82,46 @@ func testCommonplace() throws {
     coordinator.generate(session:session,settings:CommonplaceSettings(),now:now)
     expect(transport.messages.count == requestCount+1,"saved day never creates another model request")
     session.close()
+}
+
+
+private func testNotebookManagement() throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent("notebook-management-"+UUID().uuidString)
+    defer {try? FileManager.default.removeItem(at:root)}
+    let archive=CommonplaceArchive(root:root)
+    func batch(_ date:String) throws -> Data {
+        let day=CommonplaceDay(date:date,title:"Archive test",entries:(0..<10).map {CommonplaceEntry(id:date+"-note-\($0)",kind:.observation,text:"A different ordinary observation \($0).",tags:["detail"],replyTo:nil)},hooks:["A question"],sourceConcepts:["fern study"],fictional:true)
+        return try JSONEncoder().encode(CommonplaceBundle(schemaVersion:1,days:[day]))
+    }
+    expect(archive.notebooks().isEmpty && !FileManager.default.fileExists(atPath:root.path),"notebook inventory is read-only")
+    do {let lease=try archive.acquireGenerationLease();defer {withExtendedLifetime(lease) {}};try archive.commit(batch("2026-10-20"),dates:["2026-10-20"],knownIDs:[])}
+    let original=try archive.exportNotebook("active")
+    let imported=try archive.importNotebook(original)
+    expect(archive.contains(date:"2026-10-20") && archive.notebooks().count == 2,"backup import is additive")
+    do {let lease=try archive.acquireGenerationLease();defer {withExtendedLifetime(lease) {}};try archive.commit(batch("2026-10-21"),dates:["2026-10-21"],knownIDs:[])}
+    try archive.restoreNotebook(imported)
+    expect(archive.load().count == 1 && archive.notebooks().first(where:{$0.id==imported})?.days == 2,"restore atomically preserves previous active notebook")
+    try archive.restoreNotebook(imported)
+    expect(archive.load().count == 2,"restore is reversible")
+    do {
+        let lease=try archive.acquireGenerationLease();defer {withExtendedLifetime(lease) {}}
+        do {try archive.restoreNotebook(imported);expect(false,"restore must respect generation lease")} catch {expect(true,"restore excludes in-flight generation")}
+        do {_ = try archive.importNotebook(original);expect(false,"import must respect generation lease")} catch {expect(true,"import excludes in-flight generation")}
+    }
+    let prior=archive.notebooks()
+    for data in [Data("{}".utf8),Data("{\"version\":2,\"batches\":[]}".utf8)] {
+        do {_ = try archive.importNotebook(data);expect(false,"invalid backup must fail")} catch {expect(archive.notebooks()==prior,"invalid backup leaves all notebooks intact")}
+    }
+    let decoded=try JSONDecoder().decode(CommonplaceNotebookBackup.self,from:original)
+    let duplicate=try JSONEncoder().encode(CommonplaceNotebookBackup(version:1,batches:decoded.batches+decoded.batches))
+    do {_ = try archive.importNotebook(duplicate);expect(false,"duplicate dates must fail")} catch {expect(archive.notebooks()==prior,"duplicate backup is not partially published")}
+    do {try archive.restoreNotebook("../outside");expect(false,"path traversal must fail")} catch {expect(true,"restore restricts notebook identifiers")}
+    let link="saved-"+UUID().uuidString
+    try FileManager.default.createSymbolicLink(at:root.appendingPathComponent(link),withDestinationURL:root.appendingPathComponent("active"))
+    expect(!archive.notebooks().contains(where:{$0.id==link}),"inventory rejects symlink notebooks")
+    do {try archive.restoreNotebook(link);expect(false,"symlink restore must fail")} catch {expect(true,"restore rejects symlink directory")}
+    try Data("damaged".utf8).write(to:root.appendingPathComponent("active/bad.json"))
+    do {try archive.checkCurrentNotebook();expect(false,"damaged notebook must block new generation")} catch {expect(true,"damaged archive requests repair before generation")}
+    expect(archive.notebooks().first?.invalidFiles == 1,"corrupt batch is visible in inventory")
+    do {_ = try archive.exportNotebook("active");expect(false,"partial backup must not report success")} catch {expect(archive.contains(date:"2026-10-21"),"failed backup preserves valid original content")}
 }

@@ -13,7 +13,8 @@ Edit Swift files directly, then rebuild. The preview app uses the same scenes,
 settings and ScreenSaverView wrapper as the installed modules. Its controls switch
 scenes, open native configuration sheets and enter full screen. Quit the old preview
 before rebuilding. `make install` installs only for your user; `make uninstall`
-removes the nine bundles and preserves preferences/cache.
+removes the twelve standard savers and the collection app, preserving preferences/cache.
+Commonplace and its helper are installed separately and are not removed by that command.
 
 The root `install.sh` instead downloads published releases for end users. For
 installer or installation-documentation changes, run

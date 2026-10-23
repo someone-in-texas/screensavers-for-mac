@@ -8,11 +8,13 @@ compose a `SaverScene` through `SceneSaverView`. Shared Swift types are compiled
 into each module with distinct Swift module names; no separately installed framework
 or dynamic package is required. No private entitlements, web content or runtime shell commands.
 
-`ScreenSaverView` requests 60 Hz animation for City Drift and Paper Sky, and 30 Hz for the other savers. `startAnimation` applies settings
+`ScreenSaverView` requests 60 Hz animation for City Drift, Paper Sky and Diagonals,
+and 30 Hz for the other savers, including Collection Shuffle. `startAnimation` applies settings
 and starts the scene; `stopAnimation` cancels work. The development app uses the same
 wrapper, with a standalone timer fallback on macOS releases that only supply
-animation callbacks inside the actual saver host. Scenes present a cached Core Animation layer tree, updating
-transforms at 30 Hz; reference Core Graphics rendering also supports offline snapshots.
+animation callbacks inside the actual saver host. Most scenes present a cached Core
+Animation layer tree; Diagonals uses a Metal layer. Offline snapshots use reference
+Core Graphics rendering or the same Metal shader rendered into a readback texture.
 The map viewport follows the window backing scale, preserves aspect ratio and caps
 at 3840 × 2560 pixels in either orientation. Individual 256-pixel tile layers retain
 native detail up to 4K; larger displays scale within the cap. Clock floor textures
@@ -22,7 +24,7 @@ bandwidth without continuously repainting the surface. There is no fixed screen 
 
 `SaverScene` defines start, stop, apply settings, reference drawing and optional layer presentation. The wrapper has
 one level of subclassing, with scene behavior implemented through composition.
-`PreviewHost` links these sources directly, and smoke mode additionally loads all eleven
+`PreviewHost` links these sources directly, and smoke mode additionally loads all thirteen
 built bundles to validate their metadata and Objective-C entry points.
 
 ## Time and World Clock Room
@@ -51,6 +53,8 @@ Only vector hand transforms and the gently moving camera change per frame. Floor
 - `com.someoneintexas.screensavers.goodresearchtakestime`
 - `com.someoneintexas.screensavers.yearsinbloom`
 - `com.someoneintexas.screensavers.commonplace`
+- `com.someoneintexas.screensavers.diagonals`
+- `com.someoneintexas.screensavers.collectionshuffle`
 
 The v2 settings record expands camera speed from 0–2 to 0–16, defaulting to 6.
 Legacy speeds are multiplied by six once, preserving zero and other appearance
@@ -155,7 +159,7 @@ universal release using the same source and bundle metadata.
 The build makes optimized binaries, then ad-hoc signs them. Packaging stages copies,
 optionally re-signs with Developer ID, creates a DMG, optionally notarizes/staples it,
 creates a ZIP and hashes the deliverables. Verification mounts the DMG, expands the
-ZIP and checks all eleven savers across separate packs: ten standard savers, or Commonplace plus the optional helper in the AI pack. Neither pack contains the public installer. Release Actions build the exact version tag and publish
+ZIP and checks all thirteen savers across separate packs: twelve standard savers plus the collection preview app, or Commonplace plus the optional helper in the AI pack. Neither pack contains the public installer. Release Actions build the exact version tag and publish
 only after tests and package verification pass. Ordinary CI needs no signing secrets.
 
 ## Configuration lifecycle
@@ -175,7 +179,7 @@ A permanent body scroll view resizes in place as usable display geometry changes
 controls and active field editors survive the transition. Action buttons remain in
 a fixed footer. Native focus loops are recalculated without repopulating settings.
 The broader physical mixed-display and VoiceOver matrix remains manual coverage.
-PreviewHost’s launch smoke test performs 66 real open/Done/reopen cycles across all eleven
+PreviewHost’s launch smoke test performs 78 real open/Done/reopen cycles across all thirteen
 savers and asserts window identity and dismissal. Actual System Settings behavior
 still requires a manual check on each supported macOS version.
 
@@ -202,14 +206,16 @@ Oversized transfers fail quietly instead of being mistaken for cancelled viewpor
 
 `VectorMapSource` composes complete visible tile sets into the existing native map
 geometry, including residential roads, street-name geometry, water/ocean polygons,
-waterways, green areas and named POIs. Road lines and polygon rings remain vectors.
+waterways, green areas and named POIs. Road lines and polygon rings are composed as
+vectors before preparing a single bounded backing image for online presentation.
 The scene retains its previous complete geometry while a new visible tile arrives.
 Composition, road/detail paths, label collision layout and detached presentation
 layers are prepared on a serial background queue. At most one
 composition runs per source, with new work coalesced and version/generation checks
-rejecting obsolete results. The previous complete geometry remains visible. Native
-layer rasterization caches online tessellation at the display scale while motion translates
-the tree at fractional positions. Camera recovery caps delayed deltas at 1/15 second. The geographic viewport uses logical points capped at 1920×1280 in either
+rejecting obsolete results. The previous complete geometry remains visible. A
+single backing image replaces implicit layer rasterization to avoid internal tile
+seams during fractional motion; labels remain native layers. Camera recovery caps
+delayed deltas at 1/15 second. The geographic viewport uses logical points capped at 1920×1280 in either
 orientation (at most 54 z14 tiles), independent of Retina backing scale. Labels retain
 the existing collision checks and 350-label cap.
 
@@ -400,3 +406,11 @@ The gallery reports seed, stroke count, chair angle, and CPU layer-update timing
 without adding debug marks to the artwork. Native configuration controls allow
 immediate mode, palette, blend and composition changes. Review sessions use temporary
 preferences, and `--lore` selects the original presentation for development review.
+
+
+## 1.0 additions
+
+See [1.0 implementation](1.0_IMPLEMENTATION.md) for the native collection app,
+known-scene shuffle ownership, Diagonals Metal pipeline and preset envelope,
+explicit bounded City Drift vector backing surfaces, native preview callback
+gap recovery, and Commonplace's atomic archive import/restore rules.

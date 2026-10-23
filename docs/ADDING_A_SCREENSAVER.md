@@ -10,7 +10,8 @@ The steps below integrate a new saver into the distributed collection.
    Override `updateLayer` for efficient Core Animation presentation, or inherit the
    default bitmap fallback. Keep both paths visually consistent for smoke snapshots.
 2. Add a `SaverKind` case, display name and permanent reverse-DNS identifier.
-   Add a scene factory branch in `SceneSaverView` and the preview delegate.
+   Add a branch in `SceneFactory` (currently in `CollectionShuffleScene.swift`)
+   and the developer preview delegate. The collection app and shuffle use that factory.
    Keep saver-specific behavior in the scene, not the shared wrapper.
 3. Add a thin `YourSaverView.swift` entry point, following an existing saver. Give it
    a **unique** `@objc` class name and an `@objc(initWithFrame:isPreview:)` initializer.
@@ -23,7 +24,9 @@ The steps below integrate a new saver into the distributed collection.
    identifier. The script compiles shared sources, selects its entry point, emits a
    Mach-O bundle and writes Info.plist. Keep `CFBundleExecutable`, `NSPrincipalClass`,
    package type BNDL, macOS minimum and `VERSION` consistent. No Xcode project generation
-   is needed; the script's module entry is the build target.
+   is needed; the script's module entry is the build target. Copy any scene resources
+   and their licenses into every bundle that hosts the scene, including Collection
+   Shuffle, the collection app and PreviewHost; resource lookup is bundle-local.
 6. Add it to install/uninstall, packaging and verification lists. Update the whitelist
    in uninstall, the Make/preview behavior and the release notes. Do not ship unrelated
    bundles with the same name or change an existing saver identifier.

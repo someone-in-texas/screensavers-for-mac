@@ -567,6 +567,7 @@ cachedLoader.request([third]); cachedDelivered = false; waitUntil { cachedDelive
 expect(cachedDelivered && cachedTransport.calls.isEmpty, "revisited tile returns from cache after leaving viewport")
 cachedLoader.stop()
 print("Running vector tests")
+runVersionOneTests()
 runVectorTests()
 print("Running cosmos tests")
 runCosmosTests()

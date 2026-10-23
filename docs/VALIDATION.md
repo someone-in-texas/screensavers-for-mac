@@ -1,5 +1,49 @@
 # Validation
 
+## 1.0.0 local review — 2026-10-23
+
+`make build` and the complete `Scripts/test.sh` passed: 2,598,144 offline
+checks with zero failures, all thirteen actual bundle configuration sheets,
+five rendering aspect ratios, two 78-cycle Options lifecycle passes, all twelve
+collection-app previews/Options sheets, 455 AI helper checks and the standalone
+scaffold. All 27 installer fixtures and installation-document checks passed.
+Diagonals ran the real Metal renderer locally; five independent visual-review
+rounds are recorded under [art-reviews](art-reviews/diagonals-round-5.md).
+`make security-check` passed dependency, workflow and committed-history secret
+scans. CI/CodeQL and release artifact checks remain pending; no release/package
+command, tag, push or publication was performed.
+
+After those checks, the requested local installation updated the standard pack
+and installed Commonplace/the helper for review. All thirteen installed savers
+and both installed apps were verified as 1.0.0, arm64 and correctly signed;
+every installed file matched its tested build product. Preferences and notebook
+archives were retained. The installed collection app opened Diagonals Options
+with the 1.0.0 footer. After restarting System Settings, the existing Years in
+Bloom selection also opened and dismissed its 1.0.0 Options successfully.
+No saver selection or appearance setting was changed during that verification.
+
+Commonplace archive UI review used disposable notebook fixtures; the real helper
+was not launched for account setup or generation. City Drift screenshots use
+existing cached maps offline. The new single-surface vector rendering passes
+fractional-motion tests at 1x, 1.5x and 2x, but the reported intermittent grid
+artifact has not been reproduced on a physical mixed-Retina monitor setup.
+Likewise, successful native Options checks do not establish that every macOS
+remote-host failure is resolved. See [implementation and deferred scope](1.0_IMPLEMENTATION.md).
+
+The follow-up review caught missing starter-map resources in Collection Shuffle.
+The build now copies the same data and ODbL notices into that bundle; runtime
+settings and scene behavior are unchanged. A new PreviewHost regression first
+failed against the old bundle, then passed after rebuilding. It loads resources
+from the built Shuffle bundle into the production City Drift/shuffle scenes,
+using temporary preferences and disabled networking. All three cities render
+nonempty street geometry in line mode and online fallback at 1x/2x; sampled PNGs
+also show streets, city asterisks and attribution. Package verification now requires
+these resources in Shuffle and the collection app as well as City Drift.
+The full build/test suite passed again with the counts above, all 27 installer
+fixtures and documentation checks passing. The corrected Shuffle bundle was then
+reinstalled locally; its signature and every installed file match the tested build.
+No release/package command, push or publication was run for this follow-up.
+
 ## 0.9.2 validation contract
 
 Local `make release-check` passed end to end: 2,592,747 offline checks,

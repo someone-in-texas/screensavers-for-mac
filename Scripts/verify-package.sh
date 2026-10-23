@@ -14,7 +14,7 @@ trap cleanup EXIT
 for pack in standard ai; do
     if [[ "$pack" == standard ]]; then
         base="ScreensaversForMac-v$VERSION-$ARCH"
-        names=('World Clock Room.saver' 'City Drift.saver' 'Voxel Cosmos.saver' 'Paper Sky.saver' 'Dapple.saver' 'Flourish.saver' 'Lattice.saver' 'Strawberry Fields Forever.saver' 'Good Research Takes Time.saver' 'Years in Bloom.saver')
+        names=('World Clock Room.saver' 'City Drift.saver' 'Voxel Cosmos.saver' 'Paper Sky.saver' 'Dapple.saver' 'Flourish.saver' 'Lattice.saver' 'Strawberry Fields Forever.saver' 'Good Research Takes Time.saver' 'Years in Bloom.saver' 'Diagonals.saver' 'Collection Shuffle.saver' 'Screensavers for Mac.app')
     else
         base="ScreensaversForMac-AI-v$VERSION-$ARCH"
         names=('Commonplace.saver' 'Screensavers AI Helper.app')
@@ -39,6 +39,7 @@ for pack in standard ai; do
             id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist");ids+=("$id")
             expected=${name%.saver};expected=${expected// /};expected=$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')
             [[ "$name" != 'Screensavers AI Helper.app' ]] || expected=aihelper
+            [[ "$name" != 'Screensavers for Mac.app' ]] || expected=collection
             [[ "$id" == "com.someoneintexas.screensavers.$expected" ]]
             exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")
             [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" == "$VERSION" ]]
@@ -49,7 +50,7 @@ for pack in standard ai; do
                 for image in thumbnail.png thumbnail@2x.png thumbnail.tiff; do [[ -s "$bundle/Contents/Resources/$image" ]]; done
                 otool -hv "$bundle/Contents/MacOS/$exe" | grep -q BUNDLE
             fi
-            if [[ "$name" == 'City Drift.saver' ]]; then
+            if [[ "$name" == 'City Drift.saver' || "$name" == 'Collection Shuffle.saver' || "$name" == 'Screensavers for Mac.app' ]]; then
                 for resource in streets.json ODbL-1.0.txt README.md; do [[ -s "$bundle/Contents/Resources/StarterMaps/$resource" ]]; done
             fi
             if [[ "$name" == 'Commonplace.saver' ]]; then

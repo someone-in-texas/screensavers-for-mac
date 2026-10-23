@@ -92,6 +92,8 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--research") || CommandLine.arguments.contains("--research-review") {picker.selectItem(at:8)}
         if CommandLine.arguments.contains("--bloom-review") { picker.selectItem(at:9) }
         if CommandLine.arguments.contains("--commonplace-review") { picker.selectItem(at:10) }
+        if CommandLine.arguments.contains("--diagonals") {picker.selectItem(at:SaverKind.allCases.firstIndex(of:.diagonals)!)}
+        if CommandLine.arguments.contains("--shuffle") {picker.selectItem(at:SaverKind.allCases.firstIndex(of:.collectionShuffle)!)}
         switchScene(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
         if let i = CommandLine.arguments.firstIndex(of: "--capture-after"), i + 1 < CommandLine.arguments.count,
            let seconds = Double(CommandLine.arguments[i + 1]), seconds.isFinite {
@@ -176,7 +178,7 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate {
         }
         let noNetwork = CommandLine.arguments.contains("--offline") || CommandLine.arguments.contains("--launch-smoke")
         let fixed = CommandLine.arguments.firstIndex(of: "--city").flatMap { i in i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : nil }
-        let scene: SaverScene = kind == .yearsInBloom ? (review ? YearsInBloomScene(seed:store.value.bloom.seed):YearsInBloomScene()) as SaverScene : kind == .commonplace ? CommonplaceScene(archive: noNetwork ? nil:CommonplaceArchive()) as SaverScene : kind == .worldClockRoom ? WorldClockScene() : kind == .voxelCosmos ? VoxelCosmosScene() as SaverScene : kind == .paperSky ? PaperSkyScene() as SaverScene : kind == .dapple ? DappleScene() as SaverScene : kind == .flourish ? FlourishScene() as SaverScene : kind == .lattice ? LatticeScene() as SaverScene : kind == .strawberryFieldsForever ? StrawberryFieldsScene() as SaverScene : kind == .goodResearchTakesTime ? GoodResearchScene() as SaverScene : CityDriftScene(store: store, networkEnabled: !noNetwork, city: MapCity.all.first { $0.name == fixed }, visitCache: noNetwork && !CommandLine.arguments.contains("--launch-smoke") ? CityVisitCache() : nil)
+        let scene: SaverScene = kind == .diagonals ? DiagonalsScene() as SaverScene : kind == .collectionShuffle ? CollectionShuffleScene(factory:{kind in SceneFactory.make(kind,store:SettingsStore(kind,defaults:noNetwork ? store.defaults:nil),networkEnabled:!noNetwork,isPreview:true)},settings:{kind in SettingsStore(kind,defaults:noNetwork ? store.defaults:nil).value}) as SaverScene : kind == .yearsInBloom ? (review ? YearsInBloomScene(seed:store.value.bloom.seed):YearsInBloomScene()) as SaverScene : kind == .commonplace ? CommonplaceScene(archive: noNetwork ? nil:CommonplaceArchive()) as SaverScene : kind == .worldClockRoom ? WorldClockScene() : kind == .voxelCosmos ? VoxelCosmosScene() as SaverScene : kind == .paperSky ? PaperSkyScene() as SaverScene : kind == .dapple ? DappleScene() as SaverScene : kind == .flourish ? FlourishScene() as SaverScene : kind == .lattice ? LatticeScene() as SaverScene : kind == .strawberryFieldsForever ? StrawberryFieldsScene() as SaverScene : kind == .goodResearchTakesTime ? GoodResearchScene() as SaverScene : CityDriftScene(store: store, networkEnabled: !noNetwork, city: MapCity.all.first { $0.name == fixed }, visitCache: noNetwork && !CommandLine.arguments.contains("--launch-smoke") ? CityVisitCache() : nil)
         let frame = NSRect(x: 0, y: 0, width: window.contentView!.bounds.width, height: window.contentView!.bounds.height - 48)
         view = PreviewSaverView(frame: frame, isPreview: false, kind: kind, scene: scene, settingsStore: store)
         window.contentView?.addSubview(view!, positioned: .below, relativeTo: picker)
@@ -193,10 +195,14 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate {
         guard let view, let layer = view.layer else { return }
         let size = Mercator.mapRenderSize(view.bounds.size, backingScale: window.backingScaleFactor)
         guard let c = bitmap(width: Int(size.width), height: Int(size.height)) else { return }
-        c.scaleBy(x: size.width / view.bounds.width, y: size.height / view.bounds.height)
-        layer.render(in: c)
+        if view.store.kind == .diagonals || view.store.kind == .collectionShuffle {
+            view.scene.draw(in:c,size:size,time:ProcessInfo.processInfo.systemUptime,date:Date())
+        } else {
+            c.scaleBy(x: size.width / view.bounds.width, y: size.height / view.bounds.height)
+            layer.render(in: c)
+        }
         guard let image = c.makeImage() else { return }
-        let filename = ["world-clock-room.png", "city-drift.png", "voxel-cosmos.png", "paper-sky.png", "dapple.png", "flourish.png", "lattice.png", "strawberry-fields-forever.png", "good-research-takes-time.png", "years-in-bloom.png", "commonplace.png"][picker.indexOfSelectedItem]
+        let filename = ["world-clock-room.png", "city-drift.png", "voxel-cosmos.png", "paper-sky.png", "dapple.png", "flourish.png", "lattice.png", "strawberry-fields-forever.png", "good-research-takes-time.png", "years-in-bloom.png", "commonplace.png", "diagonals.png", "collection-shuffle.png"][picker.indexOfSelectedItem]
         if let i = CommandLine.arguments.firstIndex(of: "--capture-dir"), i + 1 < CommandLine.arguments.count {
             let directory = CommandLine.arguments[i + 1]
             try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -507,10 +513,53 @@ for name in ["strawberry","research"] {
     let defaults = UserDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let store = SettingsStore(.cityDrift, defaults: defaults)
+    // A shuffle embeds scenes, so it must carry their resources itself. Use its
+    // built bundle's maps, not PreviewHost's copy or a substitute child scene.
+    let shuffleURL = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Collection Shuffle.saver")
+    guard let shuffleBundle = Bundle(url: shuffleURL),
+          let streets = shuffleBundle.url(forResource: "streets", withExtension: "json", subdirectory: "StarterMaps"),
+          shuffleBundle.url(forResource: "ODbL-1.0", withExtension: "txt", subdirectory: "StarterMaps") != nil,
+          shuffleBundle.url(forResource: "README", withExtension: "md", subdirectory: "StarterMaps") != nil else {
+        fatalError("Collection Shuffle must bundle its starter maps and licensing notices")
+    }
+    let shuffleMaps = StarterMaps.load(url: streets)
+    precondition(Set(shuffleMaps.catalog.map(\.name)) == Set(["Paris", "Boston", "Tokyo"]), "Shuffle starter-map catalog is incomplete")
+    func hasRoadGeometry(_ layer: CALayer) -> Bool {
+        if let road = layer as? CAShapeLayer, road.name == "road", let path = road.path, !path.isEmpty { return true }
+        return (layer.sublayers ?? []).contains(where: hasRoadGeometry)
+    }
+    for style in [MapStyle.lines, .online] {
+        for city in shuffleMaps.catalog {
+            let cityScene = CityDriftScene(store: store, networkEnabled: false, city: city, starterMaps: shuffleMaps)
+            var citySettings = SaverSettings(); citySettings.mapStyle = style
+            let shuffle = CollectionShuffleScene(factory: { kind in
+                precondition(kind == .cityDrift); return cityScene
+            }, settings: { _ in citySettings })
+            var selection = SaverSettings(); selection.shuffle.included = [SaverKind.cityDrift.rawValue]
+            shuffle.apply(selection); shuffle.start()
+            let root = CALayer(), size = CGSize(width: 800, height: 500)
+            root.bounds = CGRect(origin: .zero, size: size)
+            for scale: CGFloat in [1, 2] {
+                root.contentsScale = scale
+                for time in [0.0, 2.0] {
+                    CATransaction.begin(); CATransaction.setDisableActions(true)
+                    precondition(shuffle.updateLayer(root, size: size, time: time, date: Date(timeIntervalSince1970: 1780315800 + time)))
+                    CATransaction.commit()
+                }
+                precondition(shuffle.activeKind == .cityDrift && cityScene.isDisplayingBundledMap && cityScene.displayedCityLabel == city.name.uppercased() + "*", "Shuffle must display bundled City Drift offline")
+                precondition(hasRoadGeometry(root), "Shuffle City Drift must render streets, not just its background and label")
+                let context = bitmap(width: Int(size.width * scale), height: Int(size.height * scale))!
+                context.scaleBy(x: scale, y: scale); root.render(in: context)
+                try savePNG(context.makeImage()!, "\(folder)/shuffle-city-\(style.rawValue)-\(city.name.lowercased())-\(Int(scale))x.png")
+            }
+            shuffle.stop()
+        }
+    }
+    print("Collection Shuffle: all three bundled maps render streets offline in line and online-fallback modes at 1x/2x.")
     let map = CityDriftScene(store: store, networkEnabled: false, city: MapCity.all[0]); map.useFixture(fixtureTile())
     let clock = WorldClockScene()
     let sizes = [CGSize(width: 1600, height: 1000), CGSize(width: 1920, height: 1080), CGSize(width: 2560, height: 1080), CGSize(width: 280, height: 180), CGSize(width: 800, height: 1200)]
-    for (name, scene) in [("world-clock-room", clock as SaverScene), ("city-drift-fixture", map as SaverScene), ("voxel-cosmos", VoxelCosmosScene() as SaverScene), ("paper-sky", PaperSkyScene(seed: 42) as SaverScene), ("dapple", DappleScene(seed: 42) as SaverScene), ("flourish", FlourishScene(seed: 42) as SaverScene), ("lattice", LatticeScene(seed: 42) as SaverScene), ("strawberry-fields-forever", StrawberryFieldsScene(seed:42) as SaverScene), ("good-research-takes-time", GoodResearchScene(seed:42) as SaverScene), ("years-in-bloom", YearsInBloomScene(seed:42) as SaverScene), ("commonplace", CommonplaceScene(seed:42,archive:nil) as SaverScene)] {
+    for (name, scene) in [("world-clock-room", clock as SaverScene), ("city-drift-fixture", map as SaverScene), ("voxel-cosmos", VoxelCosmosScene() as SaverScene), ("paper-sky", PaperSkyScene(seed: 42) as SaverScene), ("dapple", DappleScene(seed: 42) as SaverScene), ("flourish", FlourishScene(seed: 42) as SaverScene), ("lattice", LatticeScene(seed: 42) as SaverScene), ("strawberry-fields-forever", StrawberryFieldsScene(seed:42) as SaverScene), ("good-research-takes-time", GoodResearchScene(seed:42) as SaverScene), ("years-in-bloom", YearsInBloomScene(seed:42) as SaverScene), ("commonplace", CommonplaceScene(seed:42,archive:nil) as SaverScene), ("diagonals",DiagonalsScene() as SaverScene), ("collection-shuffle",CollectionShuffleScene(factory:{_ in DiagonalsScene()},settings:{_ in SaverSettings()}) as SaverScene)] {
         scene.start()
         for size in sizes {
             let c = bitmap(width: Int(size.width), height: Int(size.height))!
@@ -522,7 +571,12 @@ for name in ["strawberry","research"] {
             CATransaction.begin(); CATransaction.setDisableActions(true)
             precondition(scene.updateLayer(root, size: size, time: 103, date: Date(timeIntervalSince1970: 1780315802)))
             CATransaction.commit()
-            c.clear(CGRect(origin: .zero, size: size)); root.render(in: c)
+            c.clear(CGRect(origin: .zero, size: size))
+            if name == "diagonals" || name == "collection-shuffle" {
+                // CAMetalLayer is not captured by CALayer.render; read the same
+                // shader through its offscreen Metal target for a real frame.
+                scene.draw(in:c,size:size,time:103,date:Date(timeIntervalSince1970:1780315802))
+            } else { root.render(in:c) }
             try savePNG(c.makeImage()!, "\(folder)/\(name)-layers-\(Int(size.width))x\(Int(size.height)).png")
         }
         var paletteTime = 200.0
@@ -636,7 +690,7 @@ for name in ["strawberry","research"] {
     }
     for kind in SaverKind.allCases {
         let store = SettingsStore(kind,defaults:defaults)
-        let panel: SaverConfiguration = kind == .yearsInBloom ? BloomConfiguration(store:store,changed:{ _ in }):kind == .commonplace ? CommonplaceConfiguration(store:store,changed:{ _ in }):ConfigurationController(store:store,changed:{ _ in })
+        let panel: SaverConfiguration = kind == .diagonals ? DiagonalsConfiguration(store:store,changed:{ _ in }):kind == .yearsInBloom ? BloomConfiguration(store:store,changed:{ _ in }):kind == .commonplace ? CommonplaceConfiguration(store:store,changed:{ _ in }):ConfigurationController(store:store,changed:{ _ in })
         panel.prepareForPresentation()
         if let content = panel.window?.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
             content.cacheDisplay(in: content.bounds, to: rep)
@@ -651,7 +705,7 @@ for name in ["strawberry","research"] {
               let view = type.init(frame: NSRect(x: 0, y: 0, width: 300, height: 200), isPreview: true),
               view.hasConfigureSheet, view.configureSheet != nil else { fatalError("Bundle load failed: \(name)") }
         // Start/stop the clock; map scene smoke is offline above to keep CI off OSM.
-        if name != "City Drift" { view.startAnimation(); view.animateOneFrame(); view.stopAnimation() }
+        if name != "City Drift" && name != "Collection Shuffle" { view.startAnimation(); view.animateOneFrame(); view.stopAnimation() }
         if ["Good Research Takes Time","Strawberry Fields Forever","Years in Bloom","Commonplace"].contains(name) {
             // Reproduce legacyScreenSaver's oversized Retina view, clipped by
             // its point-sized parent. Direct scene snapshots cannot catch this.
@@ -674,7 +728,7 @@ for name in ["strawberry","research"] {
         }
         print("Loaded \(name).saver and its configuration sheet")
     }
-    print("Rendered all eleven savers, five aspect ratios, six map palettes and every cosmos view offline.")
+    print("Rendered all thirteen savers, five aspect ratios, six map palettes and every cosmos view offline.")
 } else {
     let delegate = PreviewDelegate(); app.delegate = delegate; app.run()
 }

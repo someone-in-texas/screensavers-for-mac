@@ -6,7 +6,7 @@ python3 Tests/ReleaseInstallerTests.py
 [[ -f build/generated/BuildVersion.swift ]] || Scripts/build.sh
 SOURCES=()
 while IFS= read -r file; do SOURCES+=("$file"); done < <(find Shared Savers -name '*.swift' ! -name '*View.swift' | sort)
-xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$(uname -m)-apple-macos14.6" -swift-version 5 -O -framework AppKit -framework ScreenSaver -framework CoreImage "${SOURCES[@]}" build/generated/BuildVersion.swift Tests/VectorTests.swift Tests/CosmosTests.swift Tests/PaperSkyTests.swift Tests/DappleTests.swift Tests/FlourishTests.swift Tests/LatticeTests.swift Tests/ContemplativeTests.swift Tests/FineArtTests.swift Tests/NewSaverTests.swift Tests/ConfigurationTestLookup.swift Tests/ResourceSoakTests.swift Tests/SettingsRecoveryTests.swift Tests/ConfigurationTests.swift Tests/main.swift -o build/tests
+xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$(uname -m)-apple-macos14.6" -swift-version 5 -O -framework AppKit -framework ScreenSaver -framework CoreImage "${SOURCES[@]}" build/generated/BuildVersion.swift Tests/VectorTests.swift Tests/CosmosTests.swift Tests/PaperSkyTests.swift Tests/DappleTests.swift Tests/FlourishTests.swift Tests/LatticeTests.swift Tests/ContemplativeTests.swift Tests/FineArtTests.swift Tests/NewSaverTests.swift Tests/VersionOneTests.swift Tests/ConfigurationTestLookup.swift Tests/ResourceSoakTests.swift Tests/SettingsRecoveryTests.swift Tests/ConfigurationTests.swift Tests/main.swift -o build/tests
 if build/tests; then
     :
 else
@@ -24,6 +24,8 @@ fi
 build/products/PreviewHost.app/Contents/MacOS/PreviewHost --smoke
 build/products/PreviewHost.app/Contents/MacOS/PreviewHost --launch-smoke
 build/products/PreviewHost.app/Contents/MacOS/PreviewHost --launch-smoke --force-preview-timer
+
+"build/products/Screensavers for Mac.app/Contents/MacOS/ScreensaversForMac" --smoke
 
 Scripts/test-ai-helper.sh
 python3 Scripts/test-scaffold.py

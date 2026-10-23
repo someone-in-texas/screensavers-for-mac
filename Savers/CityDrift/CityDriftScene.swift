@@ -358,7 +358,12 @@ final class CityDriftScene: SaverScene {
         guard starterDirty else { return }
         starterLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
         if usesOnlineVector && vectorSource.map != nil {
-            for layer in vectorSource.layers { starterLayer.addSublayer(layer) }
+            if let surface = vectorSource.surface {
+                starterLayer.addSublayer(surface.layer())
+                for layer in vectorSource.layers where layer is CATextLayer { starterLayer.addSublayer(layer) }
+            } else {
+                for layer in vectorSource.layers { starterLayer.addSublayer(layer) }
+            }
         } else if let starter = bundledMap {
             let identity = starter.name + (usesOnlineVector ? ":\(vectorRevision)" : "")
             if starterPathCity != identity {
@@ -379,8 +384,10 @@ final class CityDriftScene: SaverScene {
                 for layer in starter.labelLayers(settings: settings, ink: ink, scale: scale) { starterLayer.addSublayer(layer) }
             }
         }
-        // Cache tessellation while the entire map translates at fractional positions.
-        starterLayer.shouldRasterize = usesOnlineVector && vectorSource.map != nil; starterLayer.rasterizationScale = max(1, scale)
+        // Online geometry already has one bounded backing image. Avoid a second,
+        // host-managed raster cache whose internal tile boundaries can become visible.
+        starterLayer.shouldRasterize = false
+        starterLayer.contentsScale = max(1, scale)
         starterDirty = false
     }
     private var completeViewport: Bool {

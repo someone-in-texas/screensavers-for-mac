@@ -1,7 +1,7 @@
 # Commonplace and the optional AI pack
 
-The standard pack contains ten savers, including Years in Bloom, and needs no AI
-account or helper. The separate 0.9 AI pack contains **Commonplace.saver** and
+The standard pack contains twelve savers, including Years in Bloom, and needs no AI
+account or helper. The separate AI pack contains **Commonplace.saver** and
 **Screensavers AI Helper.app**. Installing either pack never starts authentication.
 Commonplace plays its bundled fictional notebook and verified archival pictures
 offline before setup, and keeps playing saved content when generation is unavailable.
@@ -49,6 +49,19 @@ Immutable daily JSON remains on disk; playback reads a bounded recent/older samp
 Only entry/image/layout identifiers are saved as playback history. Reset never
 removes authentication. **Sign Out** removes the helper account connection; deleting
 a data directory alone does not remove Keychain credentials.
+
+## Manage notebooks
+
+Open **Manage Notebooks…** in the helper, even while signed out, to inspect the
+current and saved lineages. **Back Up Text…** exports every validated batch in the
+selected notebook. **Import Backup…** validates the complete file and adds it as a
+saved notebook. **Restore…** swaps it with the current notebook, preserving both.
+Reopen Commonplace after restoring to load the new active lineage.
+
+These backups contain all notebook text, not downloaded artwork, preferences or
+account data. Corrupt/duplicate batches are reported and block export, restore and
+new generation; original files remain available for manual recovery. Import never
+silently merges dates. See [1.0 archive rules](1.0_IMPLEMENTATION.md).
 
 ## Sources, attribution and fiction
 
@@ -101,6 +114,6 @@ open 'build/products/Screensavers AI Helper.app' --args --developer-test
 Offline checks cover bootstrap, dates, competing generation, large archives,
 malformed content, sources, cancellation and account/error transitions. They do not
 prove browser OAuth, an authenticated model response, account quota handling in the
-live service or login-item behavior on every Mac. Before publishing 0.9, manually
+live service or login-item behavior on every Mac. Before publishing changes to those flows, manually
 complete sign-in, five-day generation, next-day generation, sign-out/reconnect,
 missing/offline Codex and login-item checks on a clean supported Mac.

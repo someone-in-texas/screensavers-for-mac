@@ -33,8 +33,10 @@ plist() {
 </dict></plist>
 PLIST
 }
-for kind in WorldClockRoom CityDrift VoxelCosmos PaperSky Dapple Flourish Lattice StrawberryFieldsForever GoodResearchTakesTime YearsInBloom Commonplace; do
+for kind in WorldClockRoom CityDrift VoxelCosmos PaperSky Dapple Flourish Lattice StrawberryFieldsForever GoodResearchTakesTime YearsInBloom Commonplace Diagonals CollectionShuffle; do
     case "$kind" in
+        Diagonals) name='Diagonals'; id=diagonals; image=diagonals ;;
+        CollectionShuffle) name='Collection Shuffle'; id=collectionshuffle; image=diagonals ;;
         YearsInBloom) name='Years in Bloom'; id=yearsinbloom; image=years-in-bloom ;;
         Commonplace) name='Commonplace'; id=commonplace; image=commonplace ;;
         WorldClockRoom) name='World Clock Room'; id=worldclockroom; image=world-clock-room ;;
@@ -54,7 +56,7 @@ for kind in WorldClockRoom CityDrift VoxelCosmos PaperSky Dapple Flourish Lattic
     xcrun swiftc "${FLAGS[@]}" -Xlinker -bundle "build/$kind.o" -o "$bundle/Contents/MacOS/$kind"
     plist "$bundle/Contents/Info.plist" "$name" "com.someoneintexas.screensavers.$id" "$kind" "${kind}View" BNDL
     xcrun swift Scripts/make-thumbnails.swift "docs/images/$image.png" "$bundle/Contents/Resources"
-    if [[ "$kind" == CityDrift ]]; then ditto Assets/StarterMaps "$bundle/Contents/Resources/StarterMaps"; fi
+    if [[ "$kind" == CityDrift || "$kind" == CollectionShuffle ]]; then ditto Assets/StarterMaps "$bundle/Contents/Resources/StarterMaps"; fi
     if [[ "$kind" == Commonplace ]]; then ditto Assets/Commonplace "$bundle/Contents/Resources/Commonplace"; fi
     codesign --force --sign - "$bundle"
 done
@@ -66,4 +68,5 @@ xcrun swiftc "${FLAGS[@]}" -module-name PreviewHost "${SOURCES[@]}" PreviewHost/
 plist "$app/Contents/Info.plist" PreviewHost com.someoneintexas.screensavers.preview PreviewHost NSApplication APPL
 codesign --force --sign - "$app"
 Scripts/build-ai-helper.sh
-echo "Built all eleven savers and PreviewHost ($ARCH, macOS 14.6+)."
+Scripts/build-collection-app.sh
+echo "Built all thirteen savers and PreviewHost ($ARCH, macOS 14.6+)."

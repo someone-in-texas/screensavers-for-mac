@@ -20,7 +20,9 @@ city. HTTP freshness rules still apply. Future-city preparation reads the local
 cache only; there are no speculative network downloads of additional cities.
 
 Choose **Line map · 3 cities · Offline** to use only the bundled maps with no network
-requests. Choose **Traditional map · Worldwide** for raster OpenStreetMap imagery;
+requests. Collection Shuffle includes the same maps and licensing notices, so this
+mode and the online fallback also work when City Drift is selected by shuffle.
+Choose **Traditional map · Worldwide** for raster OpenStreetMap imagery;
 its labels and other details are part of the image and cannot be hidden independently.
 
 All modes offer Original, Ink, Blueprint, Night, Paper and Terminal palettes. Paper
@@ -30,7 +32,7 @@ city about every two minutes. City Drift targets 60 FPS and prepares vector geom
 off the animation thread to reduce tile-arrival hitches. Zero speed pauses the camera while city changes continue.
 The upgrade changes the previous default line-map mode to online vectors, preserving
 colors, speed and detail choices. You can select offline mode again; that selection
-will persist. Reset to Defaults selects online vectors with only road lines.
+will persist. Reset to Defaults selects online vectors with road lines and Water enabled.
 
 
 ## Privacy and power
@@ -54,10 +56,12 @@ bundled maps also work without connectivity. No future city is downloaded in
 advance from OSM’s public tile server; its service availability is best-effort.
 
 City Drift and Paper Sky target 60 FPS; Dapple, World Clock Room and Voxel Cosmos target 30 FPS. Static clock faces and graded map tiles are cached;
-Core Animation moves layers and clock hands. Online and offline vectors stay crisp at any
-display resolution; their geographic viewport is capped at 1920 × 1280 (orientation-independent),
-so Retina displays need no extra tile requests. Traditional maps use the display’s backing pixels
-for sharper detail, capped at 3840 × 2560 pixels (rotated for portrait displays).
+Core Animation moves layers and clock hands. The vector geographic viewport is capped
+at 1920 × 1280 (orientation-independent), so Retina displays need no extra tile requests.
+Online road/area geometry is composed off-thread into one backing image, with labels
+kept in native layers; bundled offline maps retain vector layers. Online backing images
+and traditional maps use display backing pixels for detail, capped at 3840 × 2560
+pixels (rotated for portrait displays).
 A 4K display renders at native resolution; 5K and larger displays scale from this
 bounded detail level. Tile tasks stop with the saver. Vector responses are capped at 2 MB and decoded
 off the render thread. Paper Sky uses a bounded tree of vector layers with atomic frame updates.

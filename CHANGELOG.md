@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0
+
+Local development build; not published.
+
+- Add Diagonals: procedural Metal artwork, curated compositions, native live Options, custom palettes and portable presets.
+- Add Collection Shuffle with a multi-select saver list and independent saved options.
+- Bundle City Drift starter maps and licensing notices in Collection Shuffle for offline streets and online fallback.
+- Add Screensavers for Mac.app for native browsing, full-screen previews and dependable direct access to Options.
+- Flatten complete online City Drift geometry into bounded surfaces to avoid implicit raster-cache tile seams; retain native labels and viewport-only requests.
+- Recover native preview animation when hosts stop requesting frames; cancel scene work and detach Options when removed.
+- Add Commonplace notebook inventory, additive text-backup import, complete text export and reversible atomic restore. Damaged notebooks block new generation until addressed.
+- Include the collection app in transactional installation, with rollback across saver and application destinations.
+- Refresh City Drift and new-saver screenshots; add five independent Diagonals art reviews.
+
 ## 0.9.2
 
 - Recover damaged settings field by field, retaining unrelated choices and existing migration behavior.

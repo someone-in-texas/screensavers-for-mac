@@ -20,6 +20,8 @@ if CommandLine.arguments.contains("--soak") {
     runResourceSoakTests(cycles: 60)
     exit(failures == 0 ? 0 : 1)
 }
+print("Running 1.0 renderer, shuffle and vector surface tests")
+runVersionOneTests()
 print("Running settings recovery tests")
 runSettingsRecoveryTests()
 runFieldRecoveryTests()

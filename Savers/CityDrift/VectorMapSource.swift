@@ -46,6 +46,7 @@ final class VectorMapSource {
     }
     private var appearance = Appearance(settings: SaverSettings(), ink: .gray, scale: 1)
     private(set) var layers: [CALayer] = []
+    private(set) var surface: VectorMapSurface?
     private let geometryQueue = DispatchQueue(label: "screensavers.vector-geometry", qos: .userInitiated)
     private(set) var paths: [String: CGPath] = [:]
     private var renderedPlacements: [TilePlacement] = []
@@ -57,7 +58,7 @@ final class VectorMapSource {
         self.networkEnabled = networkEnabled; self.cache = cache ?? Self.makeCache(); self.transport = transport
     }
     func begin(city: MapCity, preloaded: [TileID: VectorTile] = [:]) {
-        self.city = city; tiles = preloaded; visible = []; map = nil; paths = [:]; layers = []; renderedPlacements = []; revision += 1; dirty = true; compositionVersion += 1
+        self.city = city; tiles = preloaded; visible = []; map = nil; paths = [:]; layers = []; surface = nil; renderedPlacements = []; revision += 1; dirty = true; compositionVersion += 1
         loader?.beginVisit()
         if loader == nil {
             let session = generation
@@ -70,7 +71,7 @@ final class VectorMapSource {
             }
         }
     }
-    func stop() { generation += 1; loader?.stop(); loader = nil; tiles = [:]; map = nil; paths = [:]; layers = []; visible = []; renderedPlacements = []; revision += 1; compositionVersion += 1 }
+    func stop() { generation += 1; loader?.stop(); loader = nil; tiles = [:]; map = nil; paths = [:]; layers = []; surface = nil; visible = []; renderedPlacements = []; revision += 1; compositionVersion += 1 }
     func configure(settings: SaverSettings, ink: NSColor, scale: CGFloat) {
         let next = Appearance(settings: settings, ink: ink, scale: scale)
         guard next != appearance else { return }
@@ -101,12 +102,13 @@ final class VectorMapSource {
                     road.lineCap = .round; road.lineJoin = .round; layers.append(road)
                 }
                 layers += map.labelLayers(settings: appearance.settings, ink: appearance.ink.color, scale: appearance.scale)
+                let surface = VectorMapSurface.make(layers: layers, city: city, placements: placements, scale: appearance.scale)
                 CATransaction.commit()
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.composing = false
                     guard self.generation == session, self.compositionVersion == version else { return }
-                    self.map = map; self.paths = paths; self.layers = layers; self.renderedPlacements = placements; self.revision += 1
+                    self.map = map; self.paths = paths; self.layers = layers; self.surface = surface; self.renderedPlacements = placements; self.revision += 1
                 }
             }
         }

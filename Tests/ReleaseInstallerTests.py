@@ -79,10 +79,10 @@ fetch() {
     fi
 }
 eval "$(declare -f install_bundles | sed '1s/install_bundles/install_to_path/')"
-install_bundles() { install_to_path "$1" "$FIXTURE_DEST"; }
+install_bundles() { install_to_path "$1" "$FIXTURE_DEST" "$FIXTURE_APPS"; }
 '''
         env = dict(os.environ, INSTALLER_UNDER_TEST=str(ROOT / "install.sh"),
-                   FIXTURE_RELEASE=str(self.case), FIXTURE_DEST=str(self.dest),
+                   FIXTURE_RELEASE=str(self.case), FIXTURE_DEST=str(self.dest), FIXTURE_APPS=str(self.case / "Applications"),
                    TMPDIR=str(self.case), DEVELOPER_DIR="/nonexistent-installer-test-toolchain")
         return subprocess.run(["/bin/bash", "-c", script + extra + '\nmain "$@"',
                                "installer-test", *args], env=env,
@@ -300,9 +300,39 @@ mv() {
         self.assertEqual(list(self.dest.iterdir()), [])
         self.assert_clean()
 
+    def add_collection_app(self):
+        app = self.case / "Screensavers for Mac.app"
+        binary = app / "Contents/MacOS/Collection"
+        binary.parent.mkdir(parents=True)
+        source = self.case / "collection.c"
+        source.write_text("int main(void) { return 0; }\n")
+        subprocess.run(["xcrun", "clang", "-arch", "arm64", str(source), "-o", str(binary)], check=True, capture_output=True)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.someoneintexas.screensavers.collection", "CFBundleExecutable": "Collection", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "0.8.1"}))
+        subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True, capture_output=True)
+        subprocess.run(["/usr/bin/zip", "-qr", str(self.asset), app.name], cwd=self.case, check=True)
+        self.write_checksum()
+        return app
+
+    def test_collection_app_installs_and_rolls_back_with_savers(self):
+        app = self.add_collection_app()
+        apps = self.case / "Applications"
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((apps / app.name).is_dir())
+        (self.dest / "Dapple.saver/old-file").write_text("saver")
+        (apps / app.name / "old-file").write_text("app")
+        result = self.run_installer(extra='''
+mv() { if [[ "$1" == */new/"Screensavers for Mac.app" ]]; then return 1; fi; command mv "$@"; }
+''')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.dest / "Dapple.saver/old-file").read_text(), "saver")
+        self.assertEqual((apps / app.name / "old-file").read_text(), "app")
+        self.assertFalse(list(apps.glob(".screensavers-install.*")))
+        self.assert_clean()
+
     def test_documented_pack_contents_match_installers(self):
         for script, block, expected in (
-            ("install.sh", instructions(), ["World Clock Room", "City Drift", "Voxel Cosmos", "Paper Sky", "Dapple", "Flourish", "Lattice", "Strawberry Fields Forever", "Good Research Takes Time", "Years in Bloom"]),
+            ("install.sh", instructions(), ["World Clock Room", "City Drift", "Voxel Cosmos", "Paper Sky", "Dapple", "Flourish", "Lattice", "Strawberry Fields Forever", "Good Research Takes Time", "Years in Bloom", "Diagonals", "Collection Shuffle", "Screensavers for Mac"]),
             ("install-ai.sh", ai_instructions(), ["Commonplace.saver", "Screensavers AI Helper.app"]),
         ):
             result = subprocess.run(["bash", "-c", 'source "$1"; printf "%s\\n" "${NAMES[@]}"', "contents", str(ROOT / script)], text=True, capture_output=True, check=True)

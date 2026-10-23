@@ -38,8 +38,8 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
     init(store: SettingsStore, changed: @escaping (SaverSettings) -> Void) {
         self.store = store; self.changed = changed
         session = OptionsSession(store.value)
-        preferredContentHeight = 45 + (store.kind == .worldClockRoom ? 400 : (store.kind == .dapple || store.kind == .flourish || store.kind == .lattice || store.kind == .strawberryFieldsForever || store.kind == .goodResearchTakesTime) ? 700 : store.kind == .voxelCosmos ? 650 : 610)
-        super.init(window: ConfigurationWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 45 + (store.kind == .worldClockRoom ? 400 : (store.kind == .dapple || store.kind == .flourish || store.kind == .lattice || store.kind == .strawberryFieldsForever || store.kind == .goodResearchTakesTime) ? 700 : store.kind == .voxelCosmos ? 650 : 610)), styleMask: [.titled], backing: .buffered, defer: false))
+        preferredContentHeight = 45 + (store.kind == .worldClockRoom ? 400 : (store.kind == .collectionShuffle || store.kind == .dapple || store.kind == .flourish || store.kind == .lattice || store.kind == .strawberryFieldsForever || store.kind == .goodResearchTakesTime) ? 700 : store.kind == .voxelCosmos ? 650 : 610)
+        super.init(window: ConfigurationWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 45 + (store.kind == .worldClockRoom ? 400 : (store.kind == .collectionShuffle || store.kind == .dapple || store.kind == .flourish || store.kind == .lattice || store.kind == .strawberryFieldsForever || store.kind == .goodResearchTakesTime) ? 700 : store.kind == .voxelCosmos ? 650 : 610)), styleMask: [.titled], backing: .buffered, defer: false))
         window?.title = store.kind.title
         window?.isReleasedWhenClosed = false
         revealLore = NSEvent.modifierFlags.contains(.option)
@@ -100,7 +100,13 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         let s = store.value
         func slider(_ value: Double, _ min: Double, _ max: Double) -> NSSlider { NSSlider(value: value, minValue: min, maxValue: max, target: nil, action: nil) }
         func check(_ value: Bool) -> NSButton { let b = NSButton(checkboxWithTitle: "", target: nil, action: nil); b.state = value ? .on : .off; return b }
-        if store.kind == .worldClockRoom {
+        if store.kind == .collectionShuffle {
+            row("Seconds per saver", "shuffleDuration", slider(s.shuffle.secondsPerSaver, 30, 1800))
+            for kind in ShuffleSettings.eligible { row(kind.title, "shuffle-" + kind.rawValue, check(s.shuffle.included.contains(kind.rawValue))) }
+            let note = NSTextField(wrappingLabelWithString: "Each selected saver uses its own saved options. Every saver plays once per shuffled cycle. Commonplace stays in the separate AI pack. Select at least one saver.")
+            note.font = .systemFont(ofSize: 11); note.textColor = .secondaryLabelColor
+            note.frame = NSRect(x:28,y:102,width:424,height:48); content.addSubview(note)
+        } else if store.kind == .worldClockRoom {
             let floor = PickerColorWell(); floor.color = s.floor.color
             let face = PickerColorWell(); face.color = s.face.color
             row("Floor color", "floor", floor); row("Clock color", "face", face)
@@ -321,6 +327,12 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
     }
     @objc private func update() {
         var value = store.value
+        if let duration = controls["shuffleDuration"] {
+            value.shuffle.secondsPerSaver = duration.doubleValue
+            let selected = ShuffleSettings.eligible.filter { (controls["shuffle-" + $0.rawValue] as? NSButton)?.state == .on }
+            if !selected.isEmpty { value.shuffle.included = selected.map(\.rawValue) }
+            else if let previous = value.shuffle.selected.first { (controls["shuffle-" + previous.rawValue] as? NSButton)?.state = .on }
+        }
         let previousModes = [value.strawberry.loreMode, value.research.loreMode]
         if let c = controls["floor"] as? NSColorWell { value.floor = RGB(c.color) }
         if let c = controls["face"] as? NSColorWell { value.face = RGB(c.color) }
@@ -462,6 +474,7 @@ final class ConfigurationController: NSWindowController, SaverConfiguration, NST
         case "latticeSpeed": return String(format: "%.1f /s", value)
         case "speed", "density", "cosmosSpeed", "paperSpeed", "dappleSpeed", "flourishSpeed":
             return String(format: "%.2f×", value)
+        case "shuffleDuration": return String(format: "%.0f s", value)
         default: return String(format: "%.0f%%", value * 100)
         }
     }

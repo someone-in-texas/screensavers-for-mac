@@ -15,6 +15,7 @@ final class CommonplaceCoordinator {
         guard !busy else { return }
         do {
             lease = try archive.acquireGenerationLease()
+            try archive.checkCurrentNotebook()
             let dates = archive.requestedDates(now:now)
             guard !dates.isEmpty else { lease = nil;status = "Today's notebook is already saved.";changed?();return }
             busy = true;epoch += 1;let attempt = epoch

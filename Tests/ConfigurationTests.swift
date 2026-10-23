@@ -288,13 +288,14 @@ private func configurationSessionTests() {
                 var publications = 0
                 let changed: (SaverSettings) -> Void = { _ in publications += 1 }
                 let controller: NSWindowController & SaverConfiguration
-                if kind == .yearsInBloom { controller = BloomConfiguration(store: store, changed: changed) }
+                if kind == .diagonals { controller = DiagonalsConfiguration(store: store, changed: changed) }
+                else if kind == .yearsInBloom { controller = BloomConfiguration(store: store, changed: changed) }
                 else if kind == .commonplace { controller = CommonplaceConfiguration(store: store, changed: changed) }
                 else { controller = ConfigurationController(store: store, changed: changed) }
                 controller.prepareForPresentation()
                 guard let window = controller.window, let content = window.contentView else { return }
                 window.makeKeyAndOrderFront(nil)
-                let preferred = kind == .yearsInBloom || kind == .commonplace ? 650.0 :
+                let preferred = kind == .diagonals ? 720.0 : kind == .yearsInBloom || kind == .commonplace ? 650.0 :
                     [SaverKind.dapple, .flourish, .lattice, .strawberryFieldsForever, .goodResearchTakesTime].contains(kind) ? 745.0 : kind == .worldClockRoom ? 445.0 : kind == .voxelCosmos ? 695.0 : 655.0
                 let screen = NSRect(x:0,y:0,width:1024,height:compact ? 500:1200)
                 ConfigurationPanelLayout.apply(to:window,preferredHeight:preferred,visibleFrame:screen)

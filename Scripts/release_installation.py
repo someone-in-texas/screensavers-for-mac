@@ -35,6 +35,15 @@ Installs them in `~/Library/Screen Savers`. **Commonplace and Screensavers AI He
 are not included**; use the separate AI installer below for those two items.
 
 """ if current_pack else ""
+    if tag is None or tuple(map(int, release_version(tag).split(".")[:2])) >= (1, 0):
+        contents = """**Standard pack — twelve screen savers:** City Drift, Diagonals, Years in Bloom,
+World Clock Room, Voxel Cosmos, Paper Sky, Dapple, Flourish, Lattice,
+Strawberry Fields Forever, Good Research Takes Time, and Collection Shuffle.
+Installs them in `~/Library/Screen Savers`, plus **Screensavers for Mac** in
+`~/Applications` for native previews and Options. **Commonplace and Screensavers AI Helper
+are not included**; use the separate AI installer below for those two items.
+
+"""
     return f"""{START}
 **Recommended: install from Terminal** · Apple Silicon · macOS 14.6+
 
@@ -74,7 +83,7 @@ def ai_instructions(tag=None, ref="main"):
 ```
 
 Installs only **Commonplace** in `~/Library/Screen Savers` and **Screensavers AI Helper**
-in `~/Applications`, preserving notebook archives and preferences. The ten standard
+in `~/Applications`, preserving notebook archives and preferences. The standard
 savers use the main installer above; run both commands to install both packs.
 
 The AI installer does not launch the helper or connect an account. In Commonplace Options, choose **Set Up ChatGPT** when ready. The starter

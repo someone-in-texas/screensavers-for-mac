@@ -6,7 +6,7 @@ mkdir -p build/focused
 printf 'enum BuildVersion { static let value = "%s" }\n' "$(cat VERSION)" > build/focused/BuildVersion.swift
 SOURCES=()
 while IFS= read -r file; do SOURCES+=("$file"); done < <(find Shared Savers -name '*.swift' ! -name '*View.swift' | sort)
-xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$(uname -m)-apple-macos14.6" -swift-version 5 -Onone -framework AppKit -framework ScreenSaver -framework CoreImage "${SOURCES[@]}" build/focused/BuildVersion.swift Tests/ConfigurationTestLookup.swift Tests/ResourceSoakTests.swift Tests/SettingsRecoveryTests.swift Tests/ConfigurationTests.swift Tests/Focused/main.swift -o build/focused/options-tests
+xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$(uname -m)-apple-macos14.6" -swift-version 5 -Onone -framework AppKit -framework ScreenSaver -framework CoreImage "${SOURCES[@]}" build/focused/BuildVersion.swift Tests/VersionOneTests.swift Tests/ConfigurationTestLookup.swift Tests/ResourceSoakTests.swift Tests/SettingsRecoveryTests.swift Tests/ConfigurationTests.swift Tests/Focused/main.swift -o build/focused/options-tests
 if build/focused/options-tests "$@"; then
     :
 else

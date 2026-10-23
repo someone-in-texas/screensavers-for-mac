@@ -15,7 +15,10 @@ def render(version, changelog, signing):
         notes += ai_instructions(tag, tag) + "\n\n"
         validate_ai_instructions(notes, tag, tag)
     notes += section + "\n\n"
-    notes += ("Alternative: download a DMG or ZIP below. Standard archives contain ten non-AI savers; "
+    if tuple(map(int, version.split(".")[:2])) >= (1, 0):
+        notes += "Alternative: download a DMG or ZIP below. Standard archives contain twelve non-AI savers and the collection preview app; archives marked AI contain Commonplace and its helper. "
+    else:
+        notes += ("Alternative: download a DMG or ZIP below. Standard archives contain ten non-AI savers; "
               "archives marked AI contain Commonplace and its helper. " if has_ai else
               "Alternative: download the DMG or ZIP below. Both contain the screen savers and separate optional AI helper. ")
     notes += "Verify downloads with `shasum -a 256 -c SHA256SUMS`.\n\n"

@@ -5,45 +5,54 @@ class SceneSaverView: ScreenSaverView {
     let scene: SaverScene
     let store: SettingsStore
     private var configuration: SaverConfiguration?
+    private var previewWatchdog: Timer?
+    private var lastHostFrame = 0.0
     private var buffer: CGContext?
     private var bufferSize = CGSize.zero
     private let sceneLayer=CALayer()
     init?(frame: NSRect, isPreview: Bool, kind: SaverKind, scene: SaverScene? = nil, settingsStore: SettingsStore? = nil) {
         store = settingsStore ?? SettingsStore(kind)
         if let scene { self.scene = scene }
-        else {
-            switch kind {
-            case .yearsInBloom: self.scene = YearsInBloomScene()
-            case .commonplace: self.scene = CommonplaceScene(persistHistory: !isPreview)
-            case .worldClockRoom: self.scene = WorldClockScene()
-            case .cityDrift: self.scene = CityDriftScene(store: store)
-            case .voxelCosmos: self.scene = VoxelCosmosScene()
-            case .paperSky: self.scene = PaperSkyScene()
-            case .dapple: self.scene = DappleScene()
-            case .flourish: self.scene = FlourishScene()
-            case .lattice: self.scene = LatticeScene()
-            case .strawberryFieldsForever: self.scene = StrawberryFieldsScene()
-            case .goodResearchTakesTime: self.scene = GoodResearchScene()
-            }
-        }
+        else { self.scene = SceneFactory.make(kind, store: store, isPreview: isPreview) }
         super.init(frame: frame, isPreview: isPreview)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        animationTimeInterval = 1.0 / (kind == .cityDrift || kind == .paperSky ? 60 : 30)
+        animationTimeInterval = 1.0 / (kind == .cityDrift || kind == .paperSky || kind == .diagonals ? 60 : 30)
         self.scene.apply(store.value)
         autoresizingMask = [.width, .height]
     }
     required init?(coder: NSCoder) { nil }
     override var isOpaque: Bool { true }
-    override func startAnimation() { scene.apply(store.value); scene.start(); super.startAnimation() }
-    override func stopAnimation() { scene.stop(); super.stopAnimation() }
+    override func startAnimation() {
+        scene.apply(store.value); scene.start(); super.startAnimation()
+        lastHostFrame = ProcessInfo.processInfo.systemUptime
+        if !presentLayers() { needsDisplay = true }
+        // Some Settings hosts stop requesting preview frames after Options closes.
+        // Only fill a real callback gap, never run a competing animation clock.
+        if isPreview && previewWatchdog == nil {
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                guard let self, self.isAnimating, self.window != nil,
+                      ProcessInfo.processInfo.systemUptime - self.lastHostFrame > 0.2 else { return }
+                if !self.presentLayers() { self.needsDisplay = true }
+            }
+            previewWatchdog = timer; RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+    override func stopAnimation() {
+        previewWatchdog?.invalidate(); previewWatchdog = nil
+        scene.stop(); super.stopAnimation()
+    }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         // Switching savers can remove the old view without pressing Done.
         // Release its sheet so the host can present the next saver's options.
-        if window != nil && newWindow !== window { configuration?.dismiss(returnCode: .cancel) }
+        if window != nil && newWindow !== window {
+            configuration?.dismiss(returnCode: .cancel)
+            if newWindow == nil { stopAnimation() }
+        }
         super.viewWillMove(toWindow: newWindow)
     }
     override func animateOneFrame() {
+        lastHostFrame = ProcessInfo.processInfo.systemUptime
         if !presentLayers() { needsDisplay = true }
     }
     override func viewDidChangeBackingProperties() {
@@ -99,5 +108,5 @@ class SceneSaverView: ScreenSaverView {
         configuration?.prepareForPresentation()
         return configuration?.window
     }
-    deinit { scene.stop() }
+    deinit { previewWatchdog?.invalidate(); configuration?.dismiss(returnCode: .cancel); scene.stop() }
 }

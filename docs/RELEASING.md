@@ -1,7 +1,8 @@
 # Releasing
 
-`VERSION` is the canonical collection version. All eleven savers use it; generated files
-live only under `build`. The standard pack contains ten non-AI savers. The separate
+`VERSION` is the canonical collection version. All thirteen savers and the apps use it;
+generated files live only under `build`. The standard pack contains twelve non-AI
+savers and Screensavers for Mac.app. The separate
 AI pack contains Commonplace and the helper, with its own `install-ai.sh` route.
 Both packs use the same version/signing path. Releases target Apple Silicon and macOS 14.6+.
 
@@ -38,7 +39,7 @@ Expected files in `dist`:
 - local `SIGNING.txt`, incorporated into release notes
 
 Download the published files to a fresh directory, run `shasum -a 256 -c SHA256SUMS`,
-mount the DMG and check both packs and all eleven savers. Confirm the release notes state the actual signing
+mount the DMG and check both packs, all thirteen savers and both distributed apps. Confirm the release notes state the actual signing
 level. For final validation, also build from a clean checkout, launch PreviewHost,
 use a separate test account or clean Mac to install the bundles and check System Settings preview/configuration. Automated checks never install on the maintainer account.
 

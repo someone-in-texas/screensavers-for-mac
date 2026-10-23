@@ -10,6 +10,14 @@ It does not disable Gatekeeper or remove quarantine attributes; the release's
 documented signing/notarization status still applies. If it fails, retain the
 Terminal error and macOS version when reporting the issue.
 
+## Native previews and direct Options
+
+The 1.0 standard pack includes **Screensavers for Mac.app** in `~/Applications`.
+Use it to browse, preview fullscreen, and open the same saved Options directly if
+System Settings fails to present its remote sheet. Quit and reopen System Settings
+after installing an update; a running saver host can retain an older loaded bundle.
+The app does not change your chosen system screen saver when you browse its sidebar.
+
 ## Picker thumbnails and reopening Options
 
 The bundles include real preview artwork in legacy PNG and TIFF formats. Recent
@@ -56,3 +64,11 @@ Installers print old and new bundle versions after every replacement succeeds.
 A missing or malformed old version is shown as `unknown`; an unrelated bundle
 identity is still rejected. Failed replacements roll back without success summaries.
 The standard and AI packs retain independent destinations and user preferences.
+
+## City Drift on mixed-scale displays
+
+1.0 replaces the online vector map's implicit Core Animation raster cache with one
+bounded backing image per complete viewport, while keeping labels native. Offline
+checks cover fractional translation and changing 1×/2× scale. If grid lines remain,
+include the map style, palette, display sizes/scales, and loaded version in the report.
+The Traditional raster mode follows a separate tile-rendering path.
