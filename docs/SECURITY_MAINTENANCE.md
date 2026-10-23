@@ -8,7 +8,7 @@ releases. It does not enable Dependabot, scheduled scans or automatic update PRs
 ## What blocks publication
 
 - **CodeQL security-extended** analyzes Swift (all saver entry points and shared
-  scenes, PreviewHost, the thumbnail tool and separate AI helper) and Python
+  scenes, PreviewHost, the collection app, the thumbnail tool and separate AI helper) and Python
   maintenance scripts. Its dedicated build compiles the shared saver code once,
   rather than repeating it for every bundle; CI and packaging still perform the
   ordinary production builds and regression tests independently. Analysis

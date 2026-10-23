@@ -2,8 +2,6 @@
 
 ## 1.0.0
 
-Local development build; not published.
-
 - Add Diagonals: procedural Metal artwork, curated compositions, native live Options, custom palettes and portable presets.
 - Add Collection Shuffle with a multi-select saver list and independent saved options.
 - Bundle City Drift starter maps and licensing notices in Collection Shuffle for offline streets and online fallback.

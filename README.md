@@ -3,10 +3,6 @@
 Native macOS screen savers that turn idle displays into imaginative, ever-changing worlds.
 Built with Swift, AppKit, Core Graphics, Core Animation, and Metal. No browser runtime. Standard savers need no dependencies; the optional AI pack uses a separate helper.
 
-This checkout contains the unreleased 1.0 work. Diagonals, Collection Shuffle and the
-collection preview app are available through [local builds](#build-and-preview);
-the installers below download the latest published release.
-
 <!-- recommended-install:start -->
 **Recommended: install from Terminal** · Apple Silicon · macOS 14.6+
 
