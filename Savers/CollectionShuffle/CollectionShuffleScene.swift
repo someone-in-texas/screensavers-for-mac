@@ -25,6 +25,7 @@ final class CollectionShuffleScene:SaverScene {
     private let factory:Factory
     private let settingsFor:(SaverKind)->SaverSettings
     private var settings=ShuffleSettings()
+    private var selection=ShuffleSettings.eligible
     private var clock=MotionClock()
     private var running=false
     private var bag:[SaverKind]=[]
@@ -38,16 +39,23 @@ final class CollectionShuffleScene:SaverScene {
     func stop() {running=false;clock.pause();active?.stop();active=nil;activeKind=nil;activeLayer.removeFromSuperlayer();activeLayer=CALayer();fallback=nil}
     func apply(_ value:SaverSettings) {
         let next=value.shuffle.sanitized()
-        if next.included != settings.included {bag=[];if let activeKind,!next.selected.contains(activeKind) {active?.stop();active=nil;self.activeKind=nil;activeLayer.removeFromSuperlayer();activeLayer=CALayer()}}
+        if next.included != settings.included {
+            selection = next.selected
+            bag = []
+            if let activeKind, !selection.contains(activeKind) {
+                active?.stop(); active = nil; self.activeKind = nil
+                activeLayer.removeFromSuperlayer(); activeLayer = CALayer(); fallback = nil
+            }
+        }
         settings=next
     }
     private func advance(_ time:Double) {
         guard running else {return};clock.step(now:time,speed:1,maximumStep:.infinity)
         guard active == nil || clock.elapsed-began>=settings.secondsPerSaver else {return}
-        if settings.selected.count == 1, active != nil { return }
+        if selection.count == 1, active != nil { return }
         let previous=activeKind;active?.stop();active=nil;activeLayer.removeFromSuperlayer();activeLayer=CALayer();fallback=nil
         if bag.isEmpty {
-            bag=settings.selected.shuffled()
+            bag=selection.shuffled()
             if bag.count>1,bag.last == previous {bag.swapAt(0,bag.count-1)}
         }
         guard let next=bag.popLast() else {return}

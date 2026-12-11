@@ -6,7 +6,9 @@ class SceneSaverView: ScreenSaverView {
     let store: SettingsStore
     private var configuration: SaverConfiguration?
     private var previewWatchdog: Timer?
-    private var lastHostFrame = 0.0
+    private var lastHostFrame: TimeInterval?
+    private var stopped = false
+    var fallbackInterval: TimeInterval? { isPreview ? 1.0 / 30 : nil }
     private var buffer: CGContext?
     private var bufferSize = CGSize.zero
     private let sceneLayer=CALayer()
@@ -24,21 +26,24 @@ class SceneSaverView: ScreenSaverView {
     required init?(coder: NSCoder) { nil }
     override var isOpaque: Bool { true }
     override func startAnimation() {
+        guard previewWatchdog == nil else { return }
+        stopped = false
+        lastHostFrame = nil
         scene.apply(store.value); scene.start(); super.startAnimation()
-        lastHostFrame = ProcessInfo.processInfo.systemUptime
         if !presentLayers() { needsDisplay = true }
         // Some Settings hosts stop requesting preview frames after Options closes.
         // Only fill a real callback gap, never run a competing animation clock.
-        if isPreview && previewWatchdog == nil {
-            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-                guard let self, self.isAnimating, self.window != nil,
-                      ProcessInfo.processInfo.systemUptime - self.lastHostFrame > 0.2 else { return }
-                if !self.presentLayers() { self.needsDisplay = true }
+        if let interval = fallbackInterval {
+            let timer = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
+                guard let self, self.previewWatchdog === timer, self.window != nil else { return }
+                if let last = self.lastHostFrame, ProcessInfo.processInfo.systemUptime - last < 0.2 { return }
+                self.renderPreviewFrame()
             }
             previewWatchdog = timer; RunLoop.main.add(timer, forMode: .common)
         }
     }
     override func stopAnimation() {
+        stopped = true
         previewWatchdog?.invalidate(); previewWatchdog = nil
         scene.stop(); super.stopAnimation()
     }
@@ -52,7 +57,11 @@ class SceneSaverView: ScreenSaverView {
         super.viewWillMove(toWindow: newWindow)
     }
     override func animateOneFrame() {
+        guard !stopped else { return }
         lastHostFrame = ProcessInfo.processInfo.systemUptime
+        renderPreviewFrame()
+    }
+    func renderPreviewFrame() {
         if !presentLayers() { needsDisplay = true }
     }
     override func viewDidChangeBackingProperties() {
@@ -74,7 +83,7 @@ class SceneSaverView: ScreenSaverView {
         sceneLayer.position=CGPoint(x:viewport.midX,y:viewport.midY)
         sceneLayer.contentsScale=layer.contentsScale
         sceneLayer.masksToBounds=true
-        let presented = scene.updateLayer(sceneLayer, size: viewport.size, time: ProcessInfo.processInfo.systemUptime, date: Date())
+        let presented = stopped || scene.updateLayer(sceneLayer, size: viewport.size, time: ProcessInfo.processInfo.systemUptime, date: Date())
         CATransaction.commit()
         return presented
     }
@@ -83,7 +92,7 @@ class SceneSaverView: ScreenSaverView {
         return visible.width>0 && visible.height>0 ? visible:bounds
     }
     override func draw(_ rect: NSRect) {
-        if presentLayers() { return }
+        guard !stopped, !presentLayers() else { return }
         guard bounds.width > 0, bounds.height > 0, let target = NSGraphicsContext.current?.cgContext else { return }
         let viewport=presentationBounds
         let size = Mercator.renderSize(viewport.size)
