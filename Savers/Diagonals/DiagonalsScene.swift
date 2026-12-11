@@ -28,7 +28,7 @@ struct DiagonalUniforms {
     }
 }
 
-final class DiagonalsScene: SaverScene {
+final class DiagonalsScene: SaverScene, WallpaperSource {
     private(set) var settings = DiagonalsSettings()
     private var clock = MotionClock()
     private var running = false
@@ -38,6 +38,11 @@ final class DiagonalsScene: SaverScene {
     private var lastFrame: (CGSize,Double)?
     private var fallbackBuffer: CGContext?
     var elapsed: Double {clock.elapsed}
+    func wallpaperCheckpoint() -> WallpaperCheckpoint? {
+        let state = DiagonalWallpaperState(settings: settings, elapsed: elapsed)
+        guard state.isValid, let data = try? JSONEncoder().encode(state) else { return nil }
+        return WallpaperCheckpoint(kind: SaverKind.diagonals.rawValue, state: data)
+    }
     func start() {running=true;clock.pause()}
     func stop() {running=false;clock.pause();metalLayer?.removeFromSuperlayer();metalLayer=nil;renderer=nil;lastFrame=nil;fallbackBuffer=nil}
     func apply(_ settings: SaverSettings) { self.settings=settings.diagonals.sanitized();lastFrame=nil }
@@ -49,11 +54,16 @@ final class DiagonalsScene: SaverScene {
     }
     func updateLayer(_ layer: CALayer, size: CGSize, time: Double, date: Date) -> Bool {
         advance(time)
+        return present(layer, size: size, elapsed: clock.elapsed)
+    }
+    /// Explicit active time supports immutable handoff playback without starting
+    /// a second scene clock or advancing the saver during snapshot generation.
+    func present(_ layer: CALayer, size: CGSize, elapsed: Double) -> Bool {
         guard size.width>0,size.height>0 else {return true}
         guard let engine=engine() else {
             let pixels=Mercator.renderSize(size)
             if fallbackBuffer?.width != Int(pixels.width) || fallbackBuffer?.height != Int(pixels.height) {fallbackBuffer=bitmap(width:Int(pixels.width),height:Int(pixels.height))}
-            if let fallbackBuffer {draw(in:fallbackBuffer,size:pixels,time:time,date:date);layer.contents=fallbackBuffer.makeImage()}
+            if let fallbackBuffer {render(in:fallbackBuffer,size:pixels,elapsed:elapsed);layer.contents=fallbackBuffer.makeImage()}
             return true
         }
         let metal: CAMetalLayer
@@ -66,8 +76,8 @@ final class DiagonalsScene: SaverScene {
         metal.frame=CGRect(origin:.zero,size:size);metal.contentsScale=max(1,layer.contentsScale)
         let pixels=Self.renderSize(size,scale:metal.contentsScale)
         if metal.drawableSize != pixels {metal.drawableSize=pixels;lastFrame=nil}
-        if let lastFrame,lastFrame.0 == pixels,lastFrame.1 == clock.elapsed {return true}
-        if engine.present(metal,uniforms:DiagonalUniforms(settings,size:pixels,time:clock.elapsed)) {lastFrame=(pixels,clock.elapsed)}
+        if let lastFrame,lastFrame.0 == pixels,lastFrame.1 == elapsed {return true}
+        if engine.present(metal,uniforms:DiagonalUniforms(settings,size:pixels,time:elapsed)) {lastFrame=(pixels,elapsed)}
         return true
     }
     static func renderSize(_ size:CGSize,scale:CGFloat) -> CGSize {
@@ -76,7 +86,10 @@ final class DiagonalsScene: SaverScene {
     }
     func draw(in context: CGContext,size:CGSize,time:Double,date:Date) {
         advance(time)
-        if let image=engine()?.image(uniforms:DiagonalUniforms(settings,size:Self.renderSize(size,scale:1),time:clock.elapsed)) {
+        render(in:context,size:size,elapsed:clock.elapsed)
+    }
+    func render(in context: CGContext, size: CGSize, elapsed: Double) {
+        if let image=engine()?.image(uniforms:DiagonalUniforms(settings,size:Self.renderSize(size,scale:1),time:elapsed)) {
             context.draw(image,in:CGRect(origin:.zero,size:size))
         } else {
             // A device/library failure still leaves an intentional offline composition.

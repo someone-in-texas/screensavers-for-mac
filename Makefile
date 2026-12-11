@@ -16,6 +16,10 @@ release-check:
 clean:
 	rm -rf build dist
 
+.PHONY: test-wallpaper
+test-wallpaper:
+	./Scripts/test-wallpaper.sh
+
 .PHONY: security-check
 security-check:
 	./Scripts/security-check.sh

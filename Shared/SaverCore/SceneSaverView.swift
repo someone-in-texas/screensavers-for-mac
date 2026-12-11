@@ -10,6 +10,7 @@ class SceneSaverView: ScreenSaverView {
     private var buffer: CGContext?
     private var bufferSize = CGSize.zero
     private let sceneLayer=CALayer()
+    private var wallpaperPublisher: WallpaperPublisher?
     init?(frame: NSRect, isPreview: Bool, kind: SaverKind, scene: SaverScene? = nil, settingsStore: SettingsStore? = nil) {
         store = settingsStore ?? SettingsStore(kind)
         if let scene { self.scene = scene }
@@ -40,6 +41,10 @@ class SceneSaverView: ScreenSaverView {
     }
     override func stopAnimation() {
         previewWatchdog?.invalidate(); previewWatchdog = nil
+        // Capture state before stop destroys rendering resources. The receiving
+        // app owns any desktop transition; this host must stop immediately.
+        if let source = scene as? WallpaperSource { wallpaperPublisher?.finish(source: source) }
+        wallpaperPublisher = nil
         scene.stop(); super.stopAnimation()
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -62,6 +67,11 @@ class SceneSaverView: ScreenSaverView {
     override func layout() { super.layout(); if !presentLayers() { needsDisplay = true } }
     private func presentLayers() -> Bool {
         guard bounds.width > 0, bounds.height > 0, let layer else { return false }
+        if isAnimating, !isPreview, wallpaperPublisher == nil, scene is WallpaperSource,
+           WallpaperPublisher.isSystemHost, let screen = window?.screen,
+           let display = WallpaperTransport.displayID(screen) {
+            wallpaperPublisher = WallpaperPublisher(display: display)
+        }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer.contentsScale = window?.backingScaleFactor ?? 1
         // legacyScreenSaver can make a Retina view twice as large as its

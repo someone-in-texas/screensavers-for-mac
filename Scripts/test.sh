@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export SCREENSAVERS_DISABLE_WALLPAPER=1
+Scripts/test-wallpaper.sh
 python3 Scripts/check-installation.py
 python3 Tests/ReleaseInstallerTests.py
 [[ -f build/generated/BuildVersion.swift ]] || Scripts/build.sh

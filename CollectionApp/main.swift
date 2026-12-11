@@ -18,6 +18,13 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
     private let title=NSTextField(labelWithString:"")
     private let subtitle=NSTextField(wrappingLabelWithString:"")
     private let network=NSButton(checkboxWithTitle:"Allow online maps",target:nil,action:nil)
+    private let wallpaperButton=NSButton(title:"Wallpaper…",target:nil,action:nil)
+    private var wallpaper: WallpaperController?
+    private var wallpaperPanel: NSWindow?
+    private let pairingToggle=NSButton(checkboxWithTitle:"Pair Diagonals with wallpaper while this app runs",target:nil,action:nil)
+    private let slowdownToggle=NSButton(checkboxWithTitle:"Slow to a stop (experimental)",target:nil,action:nil)
+    private let wallpaperStatus=NSTextField(wrappingLabelWithString:"Off by default. Preview does not change your wallpaper.")
+    private var restoreWallpaperButton: NSButton?
     private var preview:CollectionPreviewView?
     private let kinds=SaverKind.allCases.filter {$0 != .commonplace}
     private let smoke=CommandLine.arguments.contains("--smoke")
@@ -34,7 +41,8 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
         let fullscreen=NSButton(title:"Full Screen",target:self,action:#selector(fullScreen));fullscreen.bezelStyle = .rounded
         let settings=NSButton(title:"System Settings…",target:self,action:#selector(systemSettings));settings.bezelStyle = .rounded
         network.target=self;network.action=#selector(changeNetwork)
-        let buttons=NSStackView(views:[options,fullscreen,settings,network]);buttons.spacing=12;buttons.translatesAutoresizingMaskIntoConstraints=false
+        wallpaperButton.target=self;wallpaperButton.action=#selector(showWallpaper);wallpaperButton.bezelStyle = .rounded
+        let buttons=NSStackView(views:[options,fullscreen,settings,wallpaperButton,network]);buttons.spacing=12;buttons.translatesAutoresizingMaskIntoConstraints=false
         for view in [sidebar,stage,title,subtitle,buttons] {view.translatesAutoresizingMaskIntoConstraints=false;content.addSubview(view)}
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo:content.leadingAnchor),sidebar.topAnchor.constraint(equalTo:content.topAnchor),sidebar.bottomAnchor.constraint(equalTo:content.bottomAnchor),sidebar.widthAnchor.constraint(equalToConstant:230),
@@ -68,6 +76,7 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
         title.stringValue=kind.title
         subtitle.stringValue=kind == .collectionShuffle ? "Choose your mix in Options. Each saver uses its own saved settings." : kind == .cityDrift ? "Preview cached and bundled maps. Online maps are optional." : "Explore the same artwork and settings used by the native screen saver."
         network.isHidden=kind != .cityDrift && kind != .collectionShuffle
+        wallpaperButton.isHidden=kind != .diagonals
         guard let view=CollectionPreviewView(frame:stage.bounds,isPreview:true,kind:kind,scene:scene,settingsStore:store) else {return}
         view.autoresizingMask=[.width,.height];stage.addSubview(view);preview=view;view.startAnimation()
     }
@@ -75,11 +84,53 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
     @objc private func fullScreen() {window.toggleFullScreen(nil)}
     @objc private func systemSettings() {if let url=URL(string:"x-apple.systempreferences:com.apple.ScreenSaver-Settings.extension") {NSWorkspace.shared.open(url)}}
     @objc private func changeNetwork() {select()}
+    @objc private func showWallpaper() {
+        guard !smoke else {return}
+        if wallpaper == nil {
+            let controller=WallpaperController();wallpaper=controller
+            controller.statusChanged = { [weak self] message in
+                guard let self else {return};self.wallpaperStatus.stringValue=message
+                self.pairingToggle.state=self.wallpaper?.enabled == true ? .on:.off
+                self.restoreWallpaperButton?.isEnabled=self.wallpaper?.canRestore == true
+            }
+        }
+        if let wallpaperPanel {wallpaperPanel.makeKeyAndOrderFront(nil);return}
+        let panel=NSWindow(contentRect:NSRect(x:0,y:0,width:580,height:300),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+        panel.title="Diagonals Wallpaper Prototype";panel.isReleasedWhenClosed=false
+        pairingToggle.target=self;pairingToggle.action=#selector(changePairing)
+        slowdownToggle.target=self;slowdownToggle.action=#selector(changeSlowdown);slowdownToggle.state = .on
+        let explanation=NSTextField(wrappingLabelWithString:"Pairing uses new Diagonals screen-saver sessions on connected displays. Keep this app open; closing its main window keeps pairing active. No login item is installed. Updates affect the current Space. Restore is available until you quit; Apple dynamic wallpaper restoration may be incomplete.")
+        let preview=NSButton(title:"Preview Transition",target:self,action:#selector(previewWallpaper))
+        let desktop=NSButton(title:"Try on This Desktop",target:self,action:#selector(tryWallpaper))
+        let restore=NSButton(title:"Restore Previous",target:self,action:#selector(restoreWallpaper));restore.isEnabled=wallpaper?.canRestore == true;restoreWallpaperButton=restore
+        for button in [preview,desktop,restore] {button.bezelStyle = .rounded}
+        let buttons=NSStackView(views:[preview,desktop,restore]);buttons.spacing=10
+        let stack=NSStackView(views:[pairingToggle,slowdownToggle,explanation,buttons,wallpaperStatus]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=16;stack.translatesAutoresizingMaskIntoConstraints=false
+        panel.contentView!.addSubview(stack)
+        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:panel.contentView!.leadingAnchor,constant:20),stack.trailingAnchor.constraint(equalTo:panel.contentView!.trailingAnchor,constant:-20),stack.topAnchor.constraint(equalTo:panel.contentView!.topAnchor,constant:20),stack.bottomAnchor.constraint(lessThanOrEqualTo:panel.contentView!.bottomAnchor,constant:-20),explanation.widthAnchor.constraint(equalTo:stack.widthAnchor),wallpaperStatus.widthAnchor.constraint(equalTo:stack.widthAnchor)])
+        wallpaperPanel=panel;panel.center();panel.makeKeyAndOrderFront(nil)
+    }
+    private func currentWallpaperCheckpoint() -> WallpaperCheckpoint? {
+        (preview?.scene as? WallpaperSource)?.wallpaperCheckpoint()
+    }
+    @objc private func changePairing() {wallpaper?.setEnabled(pairingToggle.state == .on)}
+    @objc private func changeSlowdown() {wallpaper?.slowToFreeze=slowdownToggle.state == .on}
+    @objc private func previewWallpaper() {
+        guard let checkpoint=currentWallpaperCheckpoint() else {wallpaperStatus.stringValue="Select Diagonals in the collection first.";return}
+        wallpaper?.preview(checkpoint)
+    }
+    @objc private func tryWallpaper() {
+        guard let checkpoint=currentWallpaperCheckpoint(),let screen=window.screen ?? NSScreen.main,let display=WallpaperTransport.displayID(screen) else {return}
+        wallpaperPanel?.orderOut(nil);window.miniaturize(nil)
+        wallpaper?.showOnDesktop(checkpoint,display:display)
+    }
+    @objc private func restoreWallpaper() {wallpaper?.restore()}
     func windowDidMiniaturize(_ notification:Notification) {preview?.stopAnimation()}
     func windowDidDeminiaturize(_ notification:Notification) {preview?.startAnimation()}
     func windowWillClose(_ notification:Notification) {preview?.stopAnimation();preview?.removeFromSuperview();preview=nil}
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {true}
-    func applicationWillTerminate(_ notification:Notification) {preview?.stopAnimation();if smoke {for kind in SaverKind.allCases {UserDefaults.standard.removePersistentDomain(forName:suite+kind.rawValue)}}}
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {wallpaper?.enabled != true}
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool) -> Bool {window.makeKeyAndOrderFront(nil);if preview == nil {select()};return true}
+    func applicationWillTerminate(_ notification:Notification) {wallpaper?.stop();preview?.stopAnimation();if smoke {for kind in SaverKind.allCases {UserDefaults.standard.removePersistentDomain(forName:suite+kind.rawValue)}}}
     private func smokeCycle(_ index:Int) {
         guard index<kinds.count else {print("Collection app: \(index) previews and Options sheets passed offline.");NSApp.terminate(nil);return}
         table.selectRowIndexes(IndexSet(integer:index),byExtendingSelection:false)
