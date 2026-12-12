@@ -1,32 +1,41 @@
 # Diagonals wallpaper prototype
 
-This is local 1.1 exploration, not a release or an installed feature. The current
-version and public installation route are unchanged. No login item is registered.
+This local 1.1 prototype builds from source. The public 1.0.1 release and its
+installer are unchanged. No login item is registered.
 
 ## Try it locally
 
 1. Run `make build`. Open `build/products/Screensavers for Mac.app`.
 2. Select Diagonals, adjust its usual Options, and choose **Wallpaper…**.
-3. **Preview Transition** opens an ordinary window showing a 1.5-second slowdown
-   and a still frame. It does not set the desktop wallpaper.
-4. **Try on This Desktop** explicitly changes the wallpaper on the collection
-   window's display and current Space, and minimizes the collection window so you
-   can see the transition. Uncheck **Slow to a stop** to test direct
-   freeze. **Restore Previous** disables pairing and restores the earlier image
-   and scaling options where the prototype still owns the wallpaper selection.
-5. To test real saver handoff later, install the freshly built Diagonals saver
-   explicitly, enable **Pair Diagonals with wallpaper while this app runs**, and
-   start a new real Diagonals screen-saver session. An existing 1.0 saver cannot
-   send handoffs. System Settings previews and collection previews never send them.
+3. Choose a display. The picker shows the output resolution, capped at 4096
+   pixels on the longest side. Choose **Freeze**, **Slow 1.5 s** (default), or
+   **Slow 3 s**. System or scene Reduce Motion and stationary artwork use Freeze.
+4. **Preview** shows the selected transition in a window with the display's
+   aspect ratio. **Save PNG…** exports the current Diagonals frame at the
+   selected resolution. It captures the frame when you click Save PNG, before
+   choosing a destination, with no extra motion. Neither changes the desktop.
+5. **Set Wallpaper** applies the transition on the selected display in the
+   current Space. The controls stay available. **Restore Previous** turns off
+   pairing and restores the earlier images and scaling options on displays
+   where the app still owns the wallpaper. A disconnected display or failed
+   restore remains available for another attempt in the same app session.
+6. To test real saver handoff on a test account, install the freshly built
+   Diagonals saver explicitly, enable **Pair Diagonals with wallpaper while
+   this app runs**, and start a new Diagonals screen-saver session. Pairing
+   follows each saver’s own display independently of the picker. A 1.0 saver
+   cannot send handoffs. System Settings and collection previews never send them.
 
 Pairing is off each time the app launches. Closing its main window keeps the app
-running only when pairing is enabled; reopen from the Dock to access controls.
+running when pairing is enabled. Reopen it from the Dock to access controls.
 Quit stops transitions and pairing, leaving the last static wallpaper in place.
 Restore records last only for the current app run. Restore before quitting if you
 want your old wallpaper back. Restoring an Apple aerial/dynamic selection is best
-effort: the public desktop-image API does not describe its entire animation setup.
-An intervening manual wallpaper selection is preserved, and another automatic
-update pauses pairing instead of overwriting it.
+effort because the public desktop-image API omits part of the animation setup.
+Pairing records the selected image URL for each connected display at opt-in.
+A changed URL or newly attached display pauses the next automatic update.
+Restore to clear old ownership, then enable pairing again to include new
+displays. A change to the contents or scaling of the same URL cannot be
+distinguished by this check.
 
 ## Implementation
 
@@ -35,21 +44,25 @@ update pauses pairing instead of overwriting it.
   stops immediately and does no image IO, desktop mutation, or post-stop animation.
 - `WallpaperPublisher` sends begin/grant/finish notifications only from a real
   non-preview view hosted by `legacyScreenSaver` or `ScreenSaverEngine`.
-  The app issues grants only while explicitly enabled. Notification `userInfo`
-  is nil for sandbox compatibility; bounded JSON travels in the object string.
+  The app issues a distinct grant per session only while pairing is enabled.
+  Notification `userInfo` is nil for sandbox compatibility. Bounded JSON travels
+  in the object string.
 - `WallpaperPairing` rejects stale, duplicate, unsupported and superseded state.
   Disable, sleep, session changes, display changes and Space changes invalidate
   outstanding grants and cancel transitions. Missing handoffs leave wallpaper alone.
-  Notifications are local broadcasts, not an authenticated/private channel; the
-  payload contains only artwork settings, time and session/display identifiers.
+  Notifications are observable local broadcasts. A grant correlates messages
+  but cannot authenticate another local app. The payload contains artwork
+  settings, time and session/display identifiers. No paths are accepted.
 - `WallpaperRenderer` is the extension point for more scenes. Diagonals reuses its
   production Metal renderer at explicit animation times, with its existing CPU
   fallback. No screenshots, Screen Recording permission or network access is needed.
 - The collection app briefly creates a click-through window between the desktop
   and icons. Velocity follows `(1 - t / duration)^2`, with an analytic integral so
   dropped frames cannot change the final composition. The exact final image is
-  written atomically and passed to `NSWorkspace.setDesktopImageURL`. The overlay
-  is removed after a short settling interval; no desktop animation timer survives.
+  encoded on a serial background queue. Cancellation discards late results.
+  The app checks the desktop URL again before applying the image. It writes
+  the file atomically and passes the URL to `NSWorkspace.setDesktopImageURL`. The overlay
+  is removed after a short settling interval. No desktop animation timer survives.
 - Direct freeze uses offset zero. Scene or system Reduce Motion also selects it.
   Images retain aspect ratio and use the existing 4096-pixel rendering cap. Two PNG
   slots plus one restoration copy per display under `~/Library/Application Support/Screensavers for Mac/Wallpaper Prototype`
@@ -58,13 +71,12 @@ update pauses pairing instead of overwriting it.
 
 Additional scenes need a checkpoint validator and renderer adapter. The transport,
 acceptance policy, transition, desktop API and storage should not need rewriting.
-Exact resume on the next saver launch is not implemented: Diagonals starts using
-its normal lifecycle. This prototype tests the outgoing animation-to-still handoff.
+Diagonals follows its normal startup sequence on the next launch. This prototype tests the outgoing animation-to-still handoff.
 
 ## Limits to establish with manual testing
 
 The slowdown begins when the app receives the saver completion. `stopAnimation()`
-is not an unlock notification; it can occur before authentication finishes. A
+can occur before authentication finishes. A
 slowdown that finishes behind the lock screen will reveal a static wallpaper on
 unlock. This prototype does not use private unlock notifications, replace the
 login window, or guarantee Apple's seamless transition. Direct freeze remains an
@@ -80,34 +92,30 @@ image slots are shared per display. Initial login/FileVault is outside its scope
 
 ## Validation
 
-Local verification on 2026-11-07 passed `make build` and the full `Scripts/test.sh`:
-54 wallpaper checks (including separate-process transport and native timer cleanup),
-2,598,144 existing offline checks, all thirteen actual bundle loads, five rendering
-aspect ratios, both 78-cycle native lifecycle passes, twelve collection-app previews,
-455 helper checks, 27 installer fixtures and standalone scaffold validation.
-Diagonals and the collection app passed strict signature verification. The wallpaper
-panel and both preview modes were inspected in the native app, and wide, portrait
-and small frozen PNGs were visually reviewed. Actual desktop mutation, installed
-saver handoff and password/Touch ID unlock were not exercised. Nothing was installed,
-committed, pushed or published for these checks.
+On December 11, 2026 the local arm64 build passed 77 wallpaper checks and
+2,598,143 offline suite checks, both 78-cycle lifecycle passes, 12 collection
+previews, 455 helper checks, 27 installer fixtures and the standalone scaffold.
+The Diagonals and collection app signatures verified. An isolated native check
+opened and closed all three preview modes with pairing off. Real wallpaper
+changes, installed saver handoff and authenticated unlock remain untested.
 
-`make test-wallpaper` runs focused offline tests against temporary files and an
-injected desktop API, plus a genuine separate-process notification round trip on
-a unique test channel. It never changes the maintainer's wallpaper. The full
-`Scripts/test.sh` includes this suite and disables real handoffs for all smoke hosts.
+Run `make test-wallpaper` to exercise the renderer, temporary PNG files, a mock
+desktop API and a separate publisher process on a unique notification channel.
+Checks cover timing, pixel reconstruction, Reduce Motion, distinct grants,
+pre-opt-in messages, malformed payloads, superseded sessions, timer cleanup,
+background PNG cancellation, manual replacement, setter failure, retry and
+per-display restore. Inspect `build/smoke/wallpaper/` for wide, portrait and
+small samples. Frozen and later samples should be byte-identical.
 
-Tests cover pixel-identical checkpoint reconstruction, active-time preservation,
-analytic slowdown, exact terminal images, direct freeze, Reduce Motion eligibility,
-stale/duplicate/revoked grants, invalid payloads, cancellation, setter failures,
-bounded PNG storage, per-display restoration and intervening manual selections.
-Build/test evidence is recorded in the task's final report. Passing these tests
-does not establish native unlock integration, minimum-OS behavior or all-Spaces
-support. No automated test installs a saver or writes the real desktop wallpaper.
+Run `make build` followed by `Scripts/test.sh` for the full offline suite.
+The collection smoke test exercises panel layout with desktop actions disabled
+and writes a panel capture alongside the samples. These checks do not install
+a saver or change the real desktop.
 
-Before accepting this for 1.1, manually test: ordinary saver dismissal; password
+Before accepting this for 1.1, manually test ordinary saver dismissal, password
 and Touch ID unlock; sleep/wake; fast user switching; two displays with different
 scales; display disconnect; Space changes; disabled pairing; quitting mid-slowdown;
-manual wallpaper replacement; both transition modes; and restoration. Verify the
+manual wallpaper replacement; all three transition modes; and restoration. Verify the
 app has no active transition timer or ongoing rendering after freeze.
 
 API references: [desktop image setter](https://developer.apple.com/documentation/appkit/nsworkspace/setdesktopimageurl(_:for:options:)),

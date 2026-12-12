@@ -45,11 +45,18 @@ struct WallpaperMessage: Codable {
     var grant: UUID?
     var checkpoint: WallpaperCheckpoint?
     static let maximumBytes = 20_000
+    var validPayload: Bool {
+        switch action {
+        case .begin: return grant == nil && checkpoint == nil
+        case .grant: return grant != nil && checkpoint == nil
+        case .finish: return grant != nil && checkpoint?.isValid == true
+        }
+    }
     static func decode(_ object: Any?) -> Self? {
         guard let string = object as? String, string.utf8.count <= maximumBytes,
               let value = try? JSONDecoder().decode(Self.self, from: Data(string.utf8)),
               value.version == 1, value.time.isFinite, value.time >= 0, value.display != 0,
-              value.checkpoint == nil || value.checkpoint?.isValid == true else { return nil }
+              value.validPayload else { return nil }
         return value
     }
     var encoded: String? {
@@ -62,24 +69,25 @@ struct WallpaperMessage: Codable {
 /// not authentication: distributed notifications are observable by local apps.
 struct WallpaperPairing {
     private(set) var enabled = false
-    private var generation = UUID()
+    private var enabledAt = 0.0
     private var active: [UInt32: WallpaperMessage] = [:]
     private var newest: [UInt32: Double] = [:]
-    mutating func setEnabled(_ value: Bool) {
-        enabled = value; generation = UUID(); active.removeAll(); newest.removeAll()
+    mutating func setEnabled(_ value: Bool, now: Double = ProcessInfo.processInfo.systemUptime) {
+        enabled = value; enabledAt = now; active.removeAll(); newest.removeAll()
     }
     mutating func begin(_ message: WallpaperMessage, now: Double) -> WallpaperMessage? {
-        guard enabled, message.action == .begin, Self.fresh(message, now: now),
+        guard enabled, message.action == .begin, message.validPayload, message.time >= enabledAt, Self.fresh(message, now: now),
               message.time > (newest[message.display] ?? -1) else { return nil }
         newest[message.display] = message.time
-        active[message.display] = message
-        return WallpaperMessage(action: .grant, session: message.session, display: message.display,
-                                time: now, grant: generation)
+        let grant = WallpaperMessage(action: .grant, session: message.session, display: message.display,
+                                     time: now, grant: UUID())
+        active[message.display] = grant
+        return grant
     }
     mutating func finish(_ message: WallpaperMessage, now: Double) -> WallpaperCheckpoint? {
-        guard enabled, message.action == .finish, message.grant == generation,
+        guard enabled, message.action == .finish,
               Self.fresh(message, now: now), let start = active[message.display],
-              message.session == start.session, message.time >= start.time,
+              message.session == start.session, message.grant == start.grant, message.time >= start.time,
               let checkpoint = message.checkpoint, checkpoint.isValid else { return nil }
         active.removeValue(forKey: message.display)
         return checkpoint
@@ -107,24 +115,26 @@ enum WallpaperTransport {
 /// networking or persistent opt-in state is added to the saver process.
 final class WallpaperPublisher: NSObject {
     private let session = UUID()
+    private let began = ProcessInfo.processInfo.systemUptime
     private let display: UInt32
     private let notificationName: Notification.Name
     private var grant: UUID?
     private var finished = false
-    static var isSystemHost: Bool {
+    static let isSystemHost: Bool = {
         ProcessInfo.processInfo.environment["SCREENSAVERS_DISABLE_WALLPAPER"] != "1" &&
         ["legacyScreenSaver", "ScreenSaverEngine"].contains(ProcessInfo.processInfo.processName)
-    }
+    }()
     init(display: UInt32, notificationName: Notification.Name = WallpaperTransport.name) {
         self.display = display; self.notificationName = notificationName
         super.init()
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(receive(_:)),
             name: notificationName, object: nil, suspensionBehavior: .deliverImmediately)
         WallpaperTransport.post(WallpaperMessage(action: .begin, session: session, display: display,
-                                                 time: ProcessInfo.processInfo.systemUptime), name: notificationName)
+                                                 time: began), name: notificationName)
     }
     @objc private func receive(_ notification: Notification) {
-        guard !finished, let message = WallpaperMessage.decode(notification.object), message.action == .grant,
+        guard !finished, grant == nil, let message = WallpaperMessage.decode(notification.object), message.action == .grant,
+              message.time >= began, message.time <= ProcessInfo.processInfo.systemUptime,
               message.session == session, message.display == display else { return }
         grant = message.grant
     }

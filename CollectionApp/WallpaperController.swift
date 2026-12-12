@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 struct WallpaperDesktopImage {
     let url: URL
@@ -25,9 +26,10 @@ struct SystemWallpaperDesktop: WallpaperDesktopAccess {
 }
 
 enum WallpaperError: LocalizedError {
-    case displayMissing, imageFailed, desktopChanged
+    case displayMissing, imageFailed, desktopChanged, desktopUnavailable
     var errorDescription: String? {
         switch self {
+        case .desktopUnavailable: return "Can’t identify the current wallpaper for restoration. Your desktop is unchanged."
         case .displayMissing: return "The display is no longer connected."
         case .imageFailed: return "The wallpaper image could not be saved."
         case .desktopChanged: return "The wallpaper or Space changed. Pairing has paused to preserve your selection."
@@ -35,48 +37,105 @@ enum WallpaperError: LocalizedError {
     }
 }
 
-/// Injectable desktop API: automated tests never call NSWorkspace's setter.
-/// Two image slots and one restoration copy per display bound disk use and alternate URLs to avoid
-/// same-URL wallpaper caching. Prototype scope is the current Space only.
+enum WallpaperPNG {
+    private static let queue = DispatchQueue(label: "com.someoneintexas.screensavers.wallpaper.png", qos: .userInitiated)
+
+    static func encode(_ image: CGImage) throws -> Data {
+        let data = NSMutableData()
+        guard let output = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else {
+            throw WallpaperError.imageFailed
+        }
+        CGImageDestinationAddImage(output, image, nil)
+        guard CGImageDestinationFinalize(output) else { throw WallpaperError.imageFailed }
+        return data as Data
+    }
+
+    static func prepare(_ image: CGImage, completion: @escaping (Result<Data, Error>) -> Void) -> DispatchWorkItem {
+        let work = DispatchWorkItem {
+            let result = Result { try encode(image) }
+            DispatchQueue.main.async { completion(result) }
+        }
+        queue.async(execute: work)
+        return work
+    }
+}
+
+struct WallpaperRestoreResult {
+    var restored = 0
+    var preserved = 0
+    var unavailable = 0
+    var failed = 0
+    var summary: String {
+        func displays(_ count: Int) -> String { count == 1 ? "one display" : "\(count) displays" }
+        var parts: [String] = []
+        if restored > 0 { parts.append("Restored wallpaper on \(displays(restored)).") }
+        if preserved > 0 { parts.append("Kept newer wallpaper on \(displays(preserved)).") }
+        if unavailable > 0 { parts.append("Reconnect \(displays(unavailable)) and retry.") }
+        if failed > 0 { parts.append("Couldn’t restore \(displays(failed)). Try again.") }
+        if parts.isEmpty { return "No previous wallpaper to restore." }
+        return parts.joined(separator: " ")
+    }
+}
+
+/// Two rotating slots and one restoration copy per display. Never replace
+/// a desktop that changed while waiting for the saver or encoding the PNG.
 final class WallpaperInstallation {
     let root: URL
     private let desktop: WallpaperDesktopAccess
     private var originals: [UInt32: WallpaperDesktopImage] = [:]
     private var owned: [UInt32: URL] = [:]
-    private var slots: [UInt32: Int] = [:]
+    private var baseline: [UInt32: URL] = [:]
     var canRestore: Bool { !originals.isEmpty }
     init(root: URL, desktop: WallpaperDesktopAccess) { self.root = root; self.desktop = desktop }
-    func apply(_ image: CGImage, display: UInt32) throws {
-        let current = desktop.current(display: display)
-        if let previous = owned[display], current?.url != previous { throw WallpaperError.desktopChanged }
+
+    func arm(displays: [UInt32]) {
+        baseline.removeAll()
+        for display in displays { baseline[display] = desktop.current(display: display)?.url }
+    }
+
+    func target(display: UInt32, automatic: Bool) throws -> URL {
+        guard let url = desktop.current(display: display)?.url, url.isFileURL else { throw WallpaperError.desktopUnavailable }
+        if let previous = owned[display], previous != url { throw WallpaperError.desktopChanged }
+        if automatic && baseline[display] != url { throw WallpaperError.desktopChanged }
+        return url
+    }
+
+    func apply(_ data: Data, display: UInt32, expecting expected: URL) throws {
+        guard let current = desktop.current(display: display), current.url == expected,
+              owned[display] == nil || owned[display] == expected else { throw WallpaperError.desktopChanged }
         var original = current
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        // A previous app run may have left one of our rotating files selected.
-        // Preserve its bytes before either slot is reused, so Restore still works.
-        if originals[display] == nil, let current, current.url.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL {
+        let slots = (0...1).map { root.appendingPathComponent("display-\(display)-\($0).png") }
+        if originals[display] == nil, slots.contains(current.url) {
             let backup = root.appendingPathComponent("restore-\(display).png")
-            if current.url != backup { try Data(contentsOf: current.url).write(to: backup, options: .atomic) }
+            try Data(contentsOf: current.url).write(to: backup, options: .atomic)
             original = WallpaperDesktopImage(url: backup, options: current.options)
         }
-        let currentSlot = current?.url.lastPathComponent == "display-\(display)-1.png" ? 1 : 0
-        let slot = 1 - (slots[display] ?? currentSlot)
-        let url = root.appendingPathComponent("display-\(display)-\(slot).png")
-        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw WallpaperError.imageFailed }
+        let url = slots[current.url == slots[1] ? 0 : 1]
         try data.write(to: url, options: .atomic)
+        guard desktop.current(display: display)?.url == expected else { throw WallpaperError.desktopChanged }
         try desktop.set(WallpaperDesktopImage(url: url, options: [.imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
                                                                  .allowClipping: false]), display: display)
         if originals[display] == nil { originals[display] = original }
-        owned[display] = url; slots[display] = slot
+        owned[display] = url
+        baseline[display] = url
     }
-    func restore() throws {
-        for display in Array(originals.keys) {
-            guard let current = desktop.current(display: display) else { continue }
-            // Never replace a user's intervening System Settings choice.
-            if current.url == owned[display], let original = originals[display] {
-                try desktop.set(original, display: display)
+
+    func restore() -> WallpaperRestoreResult {
+        var result = WallpaperRestoreResult()
+        for (display, original) in originals {
+            guard let current = desktop.current(display: display) else { result.unavailable += 1; continue }
+            if current.url == owned[display] {
+                do { try desktop.set(original, display: display); result.restored += 1 }
+                catch { result.failed += 1; continue }
+            } else {
+                result.preserved += 1
             }
-            originals.removeValue(forKey: display); owned.removeValue(forKey: display)
+            originals.removeValue(forKey: display)
+            owned.removeValue(forKey: display)
+            baseline.removeValue(forKey: display)
         }
+        return result
     }
 }
 
@@ -90,36 +149,43 @@ private final class WallpaperWindow: NSWindow {
 final class WallpaperTransition {
     private let renderer: WallpaperRenderer
     private let curve: WallpaperSlowdown
-    private let commit: (CGImage) throws -> Void
+    enum Output {
+        case still((CGImage) throws -> Void)
+        case png((Data) throws -> Void)
+    }
+    private let output: Output
+    private var encoding: DispatchWorkItem?
+    private var scheduled = false
+    private var settlingUntil: Double?
     private let completion: (Error?) -> Void
     private let pixels: CGSize
     private let layer: CALayer
     private var window: NSWindow?
     private var timer: Timer?
     private var started = 0.0
-    private var committed = false
     private(set) var finished = false
-    var isAnimating: Bool { timer != nil && !committed }
+    var isAnimating: Bool { timer != nil && settlingUntil == nil }
     init(renderer: WallpaperRenderer, size: CGSize, scale: CGFloat, duration: Double,
          layer: CALayer, window: NSWindow? = nil,
-         commit: @escaping (CGImage) throws -> Void, completion: @escaping (Error?) -> Void) {
+         output: Output, completion: @escaping (Error?) -> Void) {
         self.renderer = renderer; self.curve = WallpaperSlowdown(duration: duration)
-        self.layer = layer; self.window = window; self.commit = commit; self.completion = completion
+        self.layer = layer; self.window = window; self.output = output; self.completion = completion
         pixels = DiagonalsScene.renderSize(size, scale: scale)
         layer.bounds = CGRect(origin: .zero, size: size); layer.contentsScale = scale
     }
     func start(now: Double = ProcessInfo.processInfo.systemUptime, scheduled: Bool = true) {
-        guard !finished, timer == nil else { return }
+        guard !finished, timer == nil, encoding == nil, settlingUntil == nil else { return }
+        self.scheduled = scheduled
         started = now; tick(now: now)
-        guard !finished, scheduled else { return }
+        guard !finished, scheduled, encoding == nil, settlingUntil == nil else { return }
         let timer = Timer(timeInterval: 1/30.0, repeats: true) { [weak self] _ in self?.tick(now: ProcessInfo.processInfo.systemUptime) }
         self.timer = timer; RunLoop.main.add(timer, forMode: .common)
     }
     func tick(now: Double) {
-        guard !finished else { return }
+        guard !finished, encoding == nil else { return }
         let time = max(0, now - started)
-        if committed {
-            if time >= curve.duration + 0.25 { cancel(); completion(nil) }
+        if let settlingUntil {
+            if now >= settlingUntil { cancel(); completion(nil) }
             return
         }
         let offset = curve.offset(at: time)
@@ -133,15 +199,41 @@ final class WallpaperTransition {
             cancel(); completion(WallpaperError.imageFailed); return
         }
         // Replace the Metal surface with the same still used by the desktop API.
-        renderer.stop(); layer.sublayers?.forEach { $0.removeFromSuperlayer() }; layer.contents = image
-        do {
-            try commit(image); committed = true
-            // Direct freeze needs no overlay grace period.
-            if window == nil { cancel(); completion(nil) }
-        } catch { cancel(); completion(error) }
+        timer?.invalidate(); timer = nil
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        renderer.stop(); layer.contents = image
+        CATransaction.commit()
+        switch output {
+        case .still(let commit):
+            finish(now: now) { try commit(image) }
+        case .png(let commit):
+            encoding = WallpaperPNG.prepare(image) { [weak self] result in
+                guard let self, !self.finished else { return }
+                self.encoding = nil
+                self.finish(now: ProcessInfo.processInfo.systemUptime) { try commit(result.get()) }
+            }
+        }
     }
+
+    private func finish(now: Double, commit: () throws -> Void) {
+        do { try commit() }
+        catch { cancel(); completion(error); return }
+        guard !finished else { return }
+        guard window != nil else { cancel(); completion(nil); return }
+        // Keep the exact final image visible while macOS picks up the new file.
+        settlingUntil = now + 0.25
+        if scheduled {
+            let timer = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
+                guard let self, !self.finished else { return }
+                self.cancel(); self.completion(nil)
+            }
+            self.timer = timer; RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
     func cancel() {
         guard !finished else { return }; finished = true
+        encoding?.cancel(); encoding = nil
         timer?.invalidate(); timer = nil; renderer.stop()
         window?.orderOut(nil); window?.close(); window = nil
     }
@@ -156,7 +248,20 @@ final class WallpaperController: NSObject, NSWindowDelegate {
     private let installation: WallpaperInstallation
     private var workspaceObservers: [NSObjectProtocol] = []
     private var screenObserver: NSObjectProtocol?
-    var slowToFreeze = true
+    enum Motion: Int, CaseIterable {
+        case freeze, gentle, long
+        var duration: Double {
+            switch self {
+            case .freeze: return 0
+            case .gentle: return 1.5
+            case .long: return 3
+            }
+        }
+    }
+    var motion = Motion.gentle
+    private func duration(for renderer: WallpaperRenderer) -> Double {
+        renderer.allowsMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? motion.duration : 0
+    }
     var statusChanged: ((String) -> Void)?
     var enabled: Bool { pairing.enabled }
     var canRestore: Bool { installation.canRestore }
@@ -177,16 +282,21 @@ final class WallpaperController: NSObject, NSWindowDelegate {
             object: nil, queue: .main) { [weak self] _ in self?.invalidateSessions() }
     }
     func setEnabled(_ enabled: Bool) {
-        cancelTransitions(); pairing.setEnabled(enabled)
+        cancelTransitions()
+        installation.arm(displays: enabled ? NSScreen.screens.compactMap(WallpaperTransport.displayID) : [])
+        pairing.setEnabled(enabled)
         statusChanged?(enabled ? "Pairing on for Diagonals while this app runs. Start a new screen-saver session."
                                : "Pairing off. Your current wallpaper stays in place.")
     }
     private func invalidateSessions() {
+        let interrupted = !transitions.isEmpty
         cancelTransitions(); pairing.setEnabled(enabled)
-        if enabled { statusChanged?("Display, Space or session changed; waiting for a new Diagonals session.") }
+        previewTransition?.cancel(); previewWindow?.close()
+        if enabled { statusChanged?("Display, Space or session changed. Waiting for a new Diagonals session.") }
+        else if interrupted { statusChanged?("The desktop changed. The transition stopped.") }
     }
     @objc private func receive(_ notification: Notification) {
-        guard let message = WallpaperMessage.decode(notification.object),
+        guard enabled, let message = WallpaperMessage.decode(notification.object),
               SystemWallpaperDesktop.screen(message.display) != nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if let grant = pairing.begin(message, now: now) {
@@ -194,13 +304,20 @@ final class WallpaperController: NSObject, NSWindowDelegate {
             WallpaperTransport.post(grant)
             statusChanged?("Diagonals connected. Waiting for the screen saver to finish.")
         } else if let checkpoint = pairing.finish(message, now: now) {
-            showOnDesktop(checkpoint, display: message.display)
+            showOnDesktop(checkpoint, display: message.display, automatic: true)
         }
     }
-    func showOnDesktop(_ checkpoint: WallpaperCheckpoint, display: UInt32) {
-        guard let screen = SystemWallpaperDesktop.screen(display), let renderer = WallpaperRenderers.make(checkpoint) else { return }
+    func showOnDesktop(_ checkpoint: WallpaperCheckpoint, display: UInt32, automatic: Bool = false) {
+        guard let screen = SystemWallpaperDesktop.screen(display), let renderer = WallpaperRenderers.make(checkpoint) else {
+            statusChanged?("The display or artwork is unavailable.")
+            return
+        }
         transitions.removeValue(forKey: display)?.cancel()
-        let duration = slowToFreeze && renderer.allowsMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1.5 : 0
+        let target: URL
+        do { target = try installation.target(display: display, automatic: automatic) }
+        catch { setEnabled(false); statusChanged?(error.localizedDescription); return }
+        statusChanged?("Preparing wallpaper for " + screen.localizedName + "…")
+        let duration = duration(for: renderer)
         let root = CALayer()
         var overlay: NSWindow?
         if duration > 0 {
@@ -212,35 +329,39 @@ final class WallpaperController: NSObject, NSWindowDelegate {
             window.contentView = view; overlay = window
         }
         let transition = WallpaperTransition(renderer: renderer, size: screen.frame.size, scale: screen.backingScaleFactor,
-            duration: duration, layer: root, window: overlay, commit: { [weak self] image in
-                guard let self else { return }; try self.installation.apply(image, display: display)
+            duration: duration, layer: root, window: overlay, output: .png { [weak self] data in
+                try self?.installation.apply(data, display: display, expecting: target)
             }, completion: { [weak self] error in
                 guard let self else { return }
                 self.transitions.removeValue(forKey: display)
                 if let error { self.setEnabled(false); self.statusChanged?(error.localizedDescription) }
-                else { self.statusChanged?("Wallpaper frozen. No animation is running on the desktop.") }
+                else { self.statusChanged?("Wallpaper set on " + screen.localizedName + ". Restore Previous is available until you quit.") }
             })
         transitions[display] = transition
         transition.start(); if !transition.finished { overlay?.orderFrontRegardless() }
     }
-    func preview(_ checkpoint: WallpaperCheckpoint) {
+    func preview(_ checkpoint: WallpaperCheckpoint, aspect: CGSize) {
         previewTransition?.cancel(); previewWindow?.close()
         guard let renderer = WallpaperRenderers.make(checkpoint) else { return }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
+        let visible = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1000, height: 700)
+        let factor = min(min(960, visible.width * 0.9) / aspect.width, min(720, visible.height * 0.85) / aspect.height)
+        let frame = NSRect(x: 0, y: 0, width: floor(aspect.width * factor), height: floor(aspect.height * factor))
+        let window = NSWindow(contentRect: frame,
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.delegate = self
         window.title = "Diagonals — transition preview (wallpaper unchanged)"
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 560)); view.wantsLayer = true
+        let view = NSView(frame: frame); view.wantsLayer = true
         window.contentView = view; window.center(); window.makeKeyAndOrderFront(nil); previewWindow = window
-        let duration = slowToFreeze && renderer.allowsMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1.5 : 0
+        let duration = duration(for: renderer)
         let transition = WallpaperTransition(renderer: renderer, size: view.bounds.size, scale: window.backingScaleFactor,
-            duration: duration, layer: view.layer!, commit: { _ in }, completion: { _ in })
+            duration: duration, layer: view.layer!, output: .still { _ in }, completion: { [weak self] error in
+                if let error { self?.statusChanged?(error.localizedDescription) }
+            })
         previewTransition = transition; transition.start()
     }
     func restore() {
         setEnabled(false)
-        do { try installation.restore(); statusChanged?("Previous wallpaper restored where this prototype still owned the selection.") }
-        catch { statusChanged?("Restore failed: \(error.localizedDescription)") }
+        statusChanged?(installation.restore().summary)
     }
     private func cancelTransitions() { transitions.values.forEach { $0.cancel() }; transitions.removeAll() }
     func windowWillClose(_ notification: Notification) {

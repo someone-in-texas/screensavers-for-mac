@@ -76,7 +76,7 @@ class SceneSaverView: ScreenSaverView {
     override func layout() { super.layout(); if !presentLayers() { needsDisplay = true } }
     private func presentLayers() -> Bool {
         guard bounds.width > 0, bounds.height > 0, let layer else { return false }
-        if isAnimating, !isPreview, wallpaperPublisher == nil, scene is WallpaperSource,
+        if !stopped, !isPreview, wallpaperPublisher == nil, scene is WallpaperSource, isAnimating,
            WallpaperPublisher.isSystemHost, let screen = window?.screen,
            let display = WallpaperTransport.displayID(screen) {
             wallpaperPublisher = WallpaperPublisher(display: display)
