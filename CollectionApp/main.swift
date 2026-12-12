@@ -2,13 +2,11 @@ import AppKit
 import ScreenSaver
 
 final class CollectionPreviewView:SceneSaverView {
-    private var timer:Timer?
-    override func startAnimation() {
-        guard timer == nil else {return};super.startAnimation()
-        let timer=Timer(timeInterval:1/30.0,repeats:true) {[weak self] _ in self?.animateOneFrame()};self.timer=timer;RunLoop.main.add(timer,forMode:.common)
+    private(set) var receivedFrame = false
+    override func renderPreviewFrame() {
+        receivedFrame = true
+        super.renderPreviewFrame()
     }
-    override func stopAnimation() {timer?.invalidate();timer=nil;super.stopAnimation()}
-    deinit {timer?.invalidate()}
 }
 
 final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate {
@@ -134,6 +132,16 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
     private func smokeCycle(_ index:Int) {
         guard index<kinds.count else {print("Collection app: \(index) previews and Options sheets passed offline.");NSApp.terminate(nil);return}
         table.selectRowIndexes(IndexSet(integer:index),byExtendingSelection:false)
+        waitForFrame(index, attempt: 0)
+    }
+    private func waitForFrame(_ index: Int, attempt: Int) {
+        guard preview?.receivedFrame == true else {
+            precondition(attempt < 50, "Collection preview must advance")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.waitForFrame(index, attempt: attempt + 1)
+            }
+            return
+        }
         configure();guard let sheet=window.attachedSheet else {fatalError("Missing collection Options")}
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25) {
             sheet.cancelOperation(nil)

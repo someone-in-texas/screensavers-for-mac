@@ -16,40 +16,60 @@ func savePNG(_ image: CGImage, _ path: String) throws {
     try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
 }
 
+private final class FrameProbe: SaverScene {
+    var frames = 0
+    func start() {}
+    func stop() {}
+    func apply(_ settings: SaverSettings) {}
+    func updateLayer(_ layer: CALayer, size: CGSize, time: Double, date: Date) -> Bool {
+        frames += 1
+        return true
+    }
+    func draw(in context: CGContext, size: CGSize, time: Double, date: Date) { frames += 1 }
+}
+
+private func checkLateFrames(defaults: UserDefaults) {
+    let scene = FrameProbe()
+    let store = SettingsStore(.diagonals, defaults: defaults)
+    let view = SceneSaverView(frame: NSRect(x: 0, y: 0, width: 320, height: 200),
+                              isPreview: true, kind: .diagonals, scene: scene, settingsStore: store)!
+    if view.layer == nil { view.layer = CALayer() }
+    view.startAnimation()
+    view.animateOneFrame()
+    view.stopAnimation()
+    let before = scene.frames
+    precondition(before > 0)
+    view.animateOneFrame()
+    view.layout()
+    view.viewDidChangeBackingProperties()
+    view.wantsLayer = false
+    view.layer = nil
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap(width: 320, height: 200)!, flipped: false)
+    view.draw(view.bounds)
+    NSGraphicsContext.restoreGraphicsState()
+    view.wantsLayer = true
+    if view.layer == nil { view.layer = CALayer() }
+    precondition(scene.frames == before, "Late previews must not recreate stopped resources")
+    view.startAnimation()
+    view.animateOneFrame()
+    precondition(scene.frames > before, "Restart must handle frames again")
+    view.stopAnimation()
+}
+
 final class PreviewSaverView: SceneSaverView {
     private(set) var animationFrames = 0
     private let profile = CommandLine.arguments.contains("--profile")
     private var frameTimes: [Double] = []
-    private var previewTimer: Timer?
-    private var lastNativeFrame: Double?
+    override var fallbackInterval: TimeInterval? { animationTimeInterval }
     private let forcePreviewTimer = CommandLine.arguments.contains("--force-preview-timer")
-    override func startAnimation() {
-        guard previewTimer == nil else { return }
-        lastNativeFrame = nil
-        super.startAnimation()
-        // Some macOS releases only drive ScreenSaverView inside the real saver
-        // host. Supply a standalone clock when native callbacks are absent.
-        let timer = Timer(timeInterval: animationTimeInterval, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if let native = self.lastNativeFrame, ProcessInfo.processInfo.systemUptime - native < 0.25 { return }
-            self.renderPreviewFrame()
-        }
-        previewTimer = timer; RunLoop.main.add(timer, forMode: .common)
-    }
-    override func stopAnimation() {
-        previewTimer?.invalidate(); previewTimer = nil
-        super.stopAnimation()
-    }
     override func animateOneFrame() {
-        guard !forcePreviewTimer else { return }
-        lastNativeFrame = ProcessInfo.processInfo.systemUptime
-        renderPreviewFrame()
+        if !forcePreviewTimer { super.animateOneFrame() }
     }
-    deinit { previewTimer?.invalidate() }
-    private func renderPreviewFrame() {
+    override func renderPreviewFrame() {
         animationFrames += 1
         let start = profile ? ProcessInfo.processInfo.systemUptime : 0
-        super.animateOneFrame()
+        super.renderPreviewFrame()
         if profile && frameTimes.count < 6000 { frameTimes.append((ProcessInfo.processInfo.systemUptime-start)*1000) }
     }
     func reportPerformance() {
@@ -513,6 +533,7 @@ for name in ["strawberry","research"] {
     let defaults = UserDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let store = SettingsStore(.cityDrift, defaults: defaults)
+    checkLateFrames(defaults: defaults)
     // A shuffle embeds scenes, so it must carry their resources itself. Use its
     // built bundle's maps, not PreviewHost's copy or a substitute child scene.
     let shuffleURL = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Collection Shuffle.saver")

@@ -7,7 +7,7 @@ python3 Tests/SecurityGateTests.py
 uv tool run --python 3.12 --from pip-audit==2.10.1 pip-audit \
     --require-hashes --strict -r Scripts/security/requirements.txt \
     --format json --output build/security/dependencies.json
-uv tool run --from zizmor==1.16.3 zizmor --offline --min-severity low .github/workflows
+uv tool run --from zizmor==1.33.1 zizmor --offline --min-severity low .github/workflows
 
 # Pin both the scanner version and its archive digest, not a moving install script.
 case "$(uname -s)-$(uname -m)" in

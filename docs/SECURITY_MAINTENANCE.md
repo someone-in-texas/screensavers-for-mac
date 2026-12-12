@@ -41,7 +41,13 @@ available to the signing steps, with temporary key files private from creation.
 
 ## Local checks and updates
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Use [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.14 or newer
+for local audits. Older versions through 0.13.9 are affected by
+[ZIP parsing ambiguity](https://github.com/astral-sh/uv/security/advisories/GHSA-vjvj-3m3f-fgmm).
+Versions before 0.13.4 also trust a [removed root certificate](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62).
+Check the CI pin when updating local tools.
+
+Run the following from the repository root.
 
 ```sh
 make security-check       # online audit; committed history, not uncommitted secrets

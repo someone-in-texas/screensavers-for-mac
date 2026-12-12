@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Avoid duplicate preview rendering when macOS supplies animation frames. Resume smoothly when host callbacks stop and ignore late redraws after stopping.
+- Reduce repeated work in single-saver Shuffle sessions and release the previous drawing buffer when removing a selection.
+- Update the optional map tools and CI dependencies, including uv 0.13.14 for CVE-2026-119327 and GHSA-vjvj-3m3f-fgmm. These tools ship separately from the native apps and savers.
+
 ## 1.0.0
 
 - Add Diagonals: procedural Metal artwork, curated compositions, native live Options, custom palettes and portable presets.
