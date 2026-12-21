@@ -82,6 +82,12 @@ struct FlourishGrowth {
         remainder += min(delta,0.25)*settings.speed
         while remainder+1e-10 >= 1.0/6 { step();remainder-=1.0/6 }
     }
+    /// Replay exactly the same growth steps for a bounded, single-cycle still.
+    mutating func advanceToAge(_ target: Double) {
+        guard target.isFinite, target >= age - 1e-10, target <= 285 else { return }
+        while age + 1.0/6 <= target + 1e-10 { step() }
+        remainder = target - age
+    }
     private mutating func step() {
         age += 1.0/6
         let limit=Int(1900+settings.density*3200), branchLimit=settings.style == .sparse ? 12 : Int(18+settings.density*18)

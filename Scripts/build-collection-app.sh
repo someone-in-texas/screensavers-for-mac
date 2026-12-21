@@ -8,7 +8,7 @@ mkdir -p build/generated "$app/Contents/MacOS" "$app/Contents/Resources"
 printf 'enum BuildVersion { static let value = "%s" }\n' "$(cat VERSION)" > build/generated/BuildVersion.swift
 sources=()
 while IFS= read -r file; do sources+=("$file"); done < <(find Shared Savers -name '*.swift' ! -name '*View.swift' | sort)
-xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$ARCH-apple-macos14.6" -swift-version 5 "${COLLECTION_OPTIMIZATION:--O}" -framework AppKit -framework ScreenSaver -framework CoreImage "${sources[@]}" Shared/SaverCore/SceneSaverView.swift build/generated/BuildVersion.swift CollectionApp/WallpaperController.swift CollectionApp/main.swift -o "$app/Contents/MacOS/ScreensaversForMac"
+xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$ARCH-apple-macos14.6" -swift-version 5 "${COLLECTION_OPTIMIZATION:--O}" -framework AppKit -framework ScreenSaver -framework CoreImage "${sources[@]}" Shared/SaverCore/SceneSaverView.swift build/generated/BuildVersion.swift CollectionApp/Wallpaper*.swift CollectionApp/main.swift -o "$app/Contents/MacOS/ScreensaversForMac"
 ditto Assets/StarterMaps "$app/Contents/Resources/StarterMaps"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

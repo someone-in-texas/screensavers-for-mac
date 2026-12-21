@@ -75,7 +75,7 @@ private func runVectorSurfaceTests() {
     let placements=(y-2...y+2).flatMap {yy in (x-2...x+2).map {xx in TilePlacement(id:TileID(z:city.zoom,x:xx,y:yy)!,x:xx,y:yy)}}
     for scale:CGFloat in [1,2,1,1.5,2] {
         let shape=CAShapeLayer();shape.path=CGPath(rect:CGRect(x:-2000,y:-2000,width:4000,height:4000),transform:nil);shape.fillColor=NSColor(calibratedWhite:0.4,alpha:0.18).cgColor
-        guard let surface=VectorMapSurface.make(layers:[shape],city:city,placements:placements,scale:scale) else {expect(false,"complete vector backing image exists");continue}
+        guard let surface=VectorMapSurface.make(city: city, placements: placements, scale: scale, background: NSColor.white.cgColor, layers: { _ in [shape] }) else {expect(false,"complete vector backing image exists");continue}
         expect(surface.image.width<=3840 && surface.image.height<=3840,"vector backing image bounded across display-scale changes")
         let root=CALayer();root.bounds=CGRect(x:0,y:0,width:520,height:360);root.backgroundColor=NSColor.white.cgColor
         let layer=surface.layer();layer.position.x+=260.37;layer.position.y+=180.23;root.addSublayer(layer)

@@ -115,6 +115,19 @@ list of your favorite standard savers. Each uses its own saved Options. Set the
 time per saver from 30 seconds to 30 minutes; a single selection runs continuously.
 Commonplace remains in the separate AI pack.
 
+## Optional wallpaper in 1.1
+
+Select **Diagonals**, **Dapple**, **Flourish** or **Paper Sky** in
+**Screensavers for Mac**, then choose **Wallpaper…**. Preview a transition,
+save the current frame as a PNG, or set it as a still on one display. Other
+savers may gain support in a future release.
+
+**Pairing is off by default.** Turn it on to let the four supported savers
+update their own displays when a new session ends. Keep Screensavers for Mac
+open and quit System Settings so its previews are skipped.
+Use **Restore Previous** before quitting if you want your earlier desktop
+images back. [Wallpaper controls, privacy and limitations](docs/WALLPAPER.md)
+
 ## World Clock Room
 
 An isometric installation of ivory clocks on a charcoal floor. Twenty cities keep

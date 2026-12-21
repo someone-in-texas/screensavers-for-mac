@@ -15,6 +15,8 @@ def render(version, changelog, signing):
         notes += ai_instructions(tag, tag) + "\n\n"
         validate_ai_instructions(notes, tag, tag)
     notes += section + "\n\n"
+    if tuple(map(int, version.split(".")[:2])) >= (1, 1):
+        notes += f"[Wallpaper controls, pairing and restoration]({ROOT_URL}/blob/{tag}/docs/WALLPAPER.md)\n\n"
     if tuple(map(int, version.split(".")[:2])) >= (1, 0):
         notes += "Alternative: download a DMG or ZIP below. Standard archives contain twelve non-AI savers and the collection preview app; archives marked AI contain Commonplace and its helper. "
     else:

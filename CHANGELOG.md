@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Add optional wallpaper support for **Diagonals, Dapple, Flourish and Paper Sky** in the standard pack. Other screen savers may gain support in a future release.
+- Open **Screensavers for Mac → Wallpaper…** to preview a transition, save a PNG or set the artwork on one display. Choose an instant freeze or a short slowdown to a static wallpaper.
+- Automatic pairing is **off by default**. Quit System Settings and turn on pairing in the app to follow new sessions on each display. Choose **Restore Previous** before quitting the app to recover earlier desktop images and their display options. Quitting ends pairing.
+- Reduce faint grid lines where City Drift’s online vector tiles meet, including on scaled external displays. Keep map edges filled as new rows and columns arrive in both online map styles.
+
 ## 1.0.1
 
 - Avoid duplicate preview rendering when macOS supplies animation frames. Resume smoothly when host callbacks stop and ignore late redraws after stopping.

@@ -62,8 +62,9 @@ for pack in standard ai; do
         [[ "$(printf '%s\n' "${ids[@]}" | sort -u | wc -l | tr -d ' ')" == "${#names[@]}" ]]
         if [[ "$pack" == standard ]]; then
             [[ ! -e "$location/Commonplace.saver" && ! -e "$location/Optional" && ! -e "$location/Screensavers AI Helper.app" ]]
+            cmp docs/WALLPAPER.md "$location/WALLPAPER.md"
         else
-            [[ -s "$location/AI_HELPER.md" && ! -e "$location/Years in Bloom.saver" ]]
+            [[ -s "$location/AI_HELPER.md" && ! -e "$location/Years in Bloom.saver" && ! -e "$location/WALLPAPER.md" ]]
         fi
     done
     hdiutil detach -quiet "$work/mount";mounted=0

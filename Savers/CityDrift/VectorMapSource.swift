@@ -31,11 +31,11 @@ final class VectorMapSource {
     private var compositionVersion = 0
     private var composing = false
     private struct Appearance: Equatable {
-        let ink: RGB
+        let ink: RGB, background: RGB
         let scale: CGFloat
         let streetLabels: Bool, water: Bool, parks: Bool, pointsOfInterest: Bool
-        init(settings: SaverSettings, ink: NSColor, scale: CGFloat) {
-            self.ink = RGB(ink); self.scale = scale
+        init(settings: SaverSettings, ink: NSColor, background: NSColor, scale: CGFloat) {
+            self.ink = RGB(ink); self.background = RGB(background); self.scale = scale
             streetLabels = settings.streetLabels; water = settings.water
             parks = settings.parks; pointsOfInterest = settings.pointsOfInterest
         }
@@ -44,7 +44,7 @@ final class VectorMapSource {
             s.parks = parks; s.pointsOfInterest = pointsOfInterest; return s
         }
     }
-    private var appearance = Appearance(settings: SaverSettings(), ink: .gray, scale: 1)
+    private var appearance = Appearance(settings: SaverSettings(), ink: .gray, background: .white, scale: 1)
     private(set) var layers: [CALayer] = []
     private(set) var surface: VectorMapSurface?
     private let geometryQueue = DispatchQueue(label: "screensavers.vector-geometry", qos: .userInitiated)
@@ -72,8 +72,8 @@ final class VectorMapSource {
         }
     }
     func stop() { generation += 1; loader?.stop(); loader = nil; tiles = [:]; map = nil; paths = [:]; layers = []; surface = nil; visible = []; renderedPlacements = []; revision += 1; compositionVersion += 1 }
-    func configure(settings: SaverSettings, ink: NSColor, scale: CGFloat) {
-        let next = Appearance(settings: settings, ink: ink, scale: scale)
+    func configure(settings: SaverSettings, ink: NSColor, background: NSColor = .white, scale: CGFloat) {
+        let next = Appearance(settings: settings, ink: ink, background: background, scale: scale)
         guard next != appearance else { return }
         appearance = next; dirty = true; compositionVersion += 1
     }
@@ -89,20 +89,20 @@ final class VectorMapSource {
             let placements = visible, snapshot = tiles, appearance = appearance
             composing = true; dirty = false
             geometryQueue.async { [weak self] in
-                let map = Self.compose(city: city, placements: placements, tiles: snapshot)
-                let paths = map.paths()
-                // Build detached layers entirely on this queue. Only the main
-                // thread owns them after publication; no shared tree is mutated.
+                // Preserve tile ownership until the last drawing operation. A
+                // flattened path no longer identifies which buffered points to clip.
                 CATransaction.begin(); CATransaction.setDisableActions(true)
-                var layers = map.detailLayers(settings: appearance.settings, ink: appearance.ink.color)
-                for (kind, width) in [("minor", 0.65), ("tertiary", 1.0), ("secondary", 1.4), ("primary", 1.8), ("trunk", 2.2), ("motorway", 2.6)] {
-                    guard let path = paths[kind] else { continue }
-                    let road = CAShapeLayer(); road.name = "road"; road.path = path; road.fillColor = nil
-                    road.strokeColor = appearance.ink.color.cgColor; road.lineWidth = width
-                    road.lineCap = .round; road.lineJoin = .round; layers.append(road)
+                let ink = appearance.ink.color, settings = appearance.settings
+                var pieces: [TilePlacement: StarterMap] = [:]
+                let map = Self.compose(city: city, placements: placements, tiles: snapshot) { pieces[$0] = $1 }
+                let paths = map.paths()
+                var layers: [CALayer] = map.geometryLayers(settings: settings, ink: ink, paths: paths)
+                layers += map.labelLayers(settings: settings, ink: ink, scale: appearance.scale)
+                let surface = VectorMapSurface.make(city: city, placements: placements, scale: appearance.scale,
+                                                    background: appearance.background.color.cgColor) { tile in
+                    guard let piece = pieces[tile] else { return [] }
+                    return piece.geometryLayers(settings: settings, ink: ink, paths: piece.paths())
                 }
-                layers += map.labelLayers(settings: appearance.settings, ink: appearance.ink.color, scale: appearance.scale)
-                let surface = VectorMapSurface.make(layers: layers, city: city, placements: placements, scale: appearance.scale)
                 CATransaction.commit()
                 DispatchQueue.main.async {
                     guard let self else { return }
@@ -137,13 +137,15 @@ final class VectorMapSource {
         }
         return read
     }
-    static func compose(city: MapCity, placements: [TilePlacement], tiles: [TileID: VectorTile]) -> StarterMap {
+    static func compose(city: MapCity, placements: [TilePlacement], tiles: [TileID: VectorTile],
+                        perTile: ((TilePlacement, StarterMap) -> Void)? = nil) -> StarterMap {
         let center = Mercator.point(latitude: city.latitude, longitude: city.longitude, zoom: city.zoom)
         var roads: [StarterMap.Road] = [], labels: [StarterMap.Road] = [], areas: [StarterMap.Area] = []
         var waterways: [[[Double]]] = [], places: [StarterMap.Place] = []
         let roadKinds: Set<String> = ["motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian", "service", "busway"]
         for placement in placements {
             guard let tile = tiles[placement.id] else { continue }
+            let roadStart = roads.count, areaStart = areas.count, waterStart = waterways.count
             let dx = Double(placement.x * 256) - Double(center.x), dy = Double(placement.y * 256) - Double(center.y)
             for feature in tile.features {
                 let paths = feature.paths.map { $0.map { [Double($0.x) + dx, Double($0.y) + dy] } }
@@ -162,6 +164,11 @@ final class VectorMapSource {
                     for path in paths { for point in path { places.append(.init(name: feature.name, point: point)) } }
                 default: break
                 }
+            }
+            if let perTile {
+                perTile(placement, StarterMap(name: city.name, zoom: city.zoom, extent: 2304,
+                    roads: Array(roads[roadStart...]), sourceDate: "HTTP-cached Shortbread",
+                    areas: Array(areas[areaStart...]), waterways: Array(waterways[waterStart...]), pointsOfInterest: nil))
             }
         }
         return StarterMap(name: city.name, zoom: city.zoom, extent: 2304, roads: roads, sourceDate: "HTTP-cached Shortbread",

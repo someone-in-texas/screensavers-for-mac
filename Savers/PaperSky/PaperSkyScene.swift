@@ -3,11 +3,11 @@ import QuartzCore
 
 /// An asset-free, seeded sky. Curves and folded-paper faces stay vector sharp;
 /// each tick commits the camera, colors and every moving layer together.
-final class PaperSkyScene: SaverScene {
+final class PaperSkyScene: SaverScene, WallpaperSource {
     struct Point3 {
         var x: Double; var y: Double; var z: Double
     }
-    struct Camera {
+    struct Camera: Codable, Equatable {
         var yaw: Double; var pitch: Double; var perspective: Double
         static func preset(_ mode: PaperCamera) -> Self {
             switch mode {
@@ -55,6 +55,19 @@ final class PaperSkyScene: SaverScene {
     private(set) var elapsed = 0.0
 
     init(seed: UInt64 = UInt64.random(in: 0...UInt64.max)) { self.seed = seed }
+    private var wallpaper: PaperSkyWallpaperState?
+
+    convenience init(wallpaper: PaperSkyWallpaperState) {
+        self.init(seed: wallpaper.seed)
+        settings = wallpaper.settings
+        self.wallpaper = wallpaper
+    }
+
+    func wallpaperCheckpoint() -> WallpaperCheckpoint? {
+        PaperSkyWallpaperState(settings: settings, seed: seed, elapsed: elapsed, from: cameraFrom, to: cameraTo,
+                               blendTime: min(7, max(0, journey.elapsed - cameraChangedAt))).checkpoint()
+    }
+
     func start() { guard !running else { return }; running = true; motion.pause(); journey.pause() }
     func stop() { running = false; motion.pause(); journey.pause() }
     func apply(_ value: SaverSettings) {
@@ -259,7 +272,14 @@ final class PaperSkyScene: SaverScene {
             motion.step(now: time, speed: settings.speed, maximumStep: 0.1)
             journey.step(now: time, speed: 1, maximumStep: .infinity)
         }
-        elapsed = motion.elapsed; updateCamera()
+        if let wallpaper {
+            // Settle the shot that was visible, including a blend already in
+            // progress. A new tour shot must not begin during the slowdown.
+            elapsed = wallpaper.elapsed + time * settings.speed
+            currentCamera = wallpaper.from.blended(to: wallpaper.to, amount: smooth((wallpaper.blendTime + time) / 7))
+        } else {
+            elapsed = motion.elapsed; updateCamera()
+        }
         canvas.frame = CGRect(origin: root.bounds.origin, size: size)
         for layer in [sky as CALayer, world, haze] { layer.frame = CGRect(origin: .zero, size: size) }
         let palette = colors()

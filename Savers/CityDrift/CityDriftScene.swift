@@ -19,6 +19,26 @@ final class CityDriftScene: SaverScene {
     private var graded: [TileID: CGImage] = [:]
     private var tileLayers: [TilePlacement: CALayer] = [:]
     private var placements: [TilePlacement] = []
+    // The next visible column/row may still be loading. Keep the last
+    // complete map under the camera until the replacement is published.
+    private struct PresentedMap {
+        var center: CGPoint
+        var elapsed: Double
+        let viewport: CGSize
+        let placements: [TilePlacement]
+
+        /// The fastest point on Mercator.drift's ellipse moves 160/100
+        /// map units per unit of active time. Enforce that limit on recovery.
+        func toward(_ goal: CGPoint, time: Double) -> CGPoint {
+            let dx = goal.x - center.x, dy = goal.y - center.y
+            let distance = hypot(dx, dy), limit = max(0, time - elapsed) * 1.6
+            guard distance > limit else { return goal }
+            return CGPoint(x: center.x + dx * limit / distance, y: center.y + dy * limit / distance)
+        }
+    }
+    private var presentedMap: PresentedMap?
+    private var waitingForCoverage = false
+    private var driftingInsideCoverage = false
     private var fixture: CGImage?
     private var motion = MotionClock()
     private var fallbackMotion = MotionClock()
@@ -108,6 +128,7 @@ final class CityDriftScene: SaverScene {
         if usesOnlineVector { vectorSource.begin(city: city, preloaded: vectorTiles) }
         tiles = preloaded; rasterReadyAtStart = !preloaded.isEmpty
         graded.removeAll(); placements.removeAll()
+        presentedMap = nil; waitingForCoverage = false; driftingInsideCoverage = false
         tileLayers.removeAll()
         motion = MotionClock(); fallbackMotion = MotionClock(); vectorWasReady = false; tour = MotionClock(); overlayDirty = true; nextCity = nil; preparedVisit = nil; preparedVectorVisit = nil; visitRequest += 1; setCenter()
         var recent = store.defaults.stringArray(forKey: "recentCities") ?? []
@@ -179,8 +200,9 @@ final class CityDriftScene: SaverScene {
         fallbackMotion.step(now: time, speed: settings.speed, maximumStep: 1.0 / 15)
         // Cache selection was built for time zero. Letting the camera move while
         // disk reads ran could immediately expose uncached tiles upon presentation.
-        if startupCachePending || (usesOnlineVector && vectorSource.map == nil) { motion.pause() }
-        else { motion.step(now: time, speed: settings.speed, maximumStep: 1.0 / 15) }
+        if startupCachePending || (usesOnlineVector && !vectorWasReady) {
+            motion.pause()
+        } else { motion.step(now: time, speed: settings.speed, maximumStep: 1.0 / 15) }
     }
     private var background: NSColor {
         switch settings.palette {
@@ -234,7 +256,8 @@ final class CityDriftScene: SaverScene {
         // Vector geometry scales natively; use a bounded geographic viewport so
         // a Retina display does not quadruple network requests for identical detail.
         let viewport = rendersVectors ? Mercator.vectorRenderSize(size) : Mercator.mapRenderSize(size, backingScale: backingScale)
-        if lastViewport != viewport {
+        let resized = lastViewport != viewport
+        if resized {
             if awaitingStartupVectors {
                 // A warm preview can resize before its geometry is published.
                 // Recheck coverage instead of waiting forever on missing tiles.
@@ -251,24 +274,23 @@ final class CityDriftScene: SaverScene {
         prepareCachedVisits(viewport: viewport)
         advance(time: time)
         let drift = Mercator.drift(motion.elapsed, bearing: city.longitude * .pi / 180)
-        let center = CGPoint(x: baseCenter.x + drift.x, y: baseCenter.y + drift.y)
-        let visible = Mercator.viewport(center: center, size: viewport, zoom: city.zoom)
+        let goal = CGPoint(x: baseCenter.x + drift.x, y: baseCenter.y + drift.y)
+        var center = presentedMap?.toward(goal, time: motion.elapsed) ?? goal
+        // Finish one visible request set at a time. While a column is
+        // missing, vertical drift inside both sets remains safe, and vice versa.
+        let pending = waitingForCoverage && !resized
+        if pending { center = constrained(center, viewport: viewport, tiles: placements) }
+        else { driftingInsideCoverage = false }
+        let visible = pending ? placements : Mercator.viewport(center: center, size: viewport, zoom: city.zoom)
+        let needsPruning = waitingForCoverage || visible != placements
         if visible != placements {
             placements = visible
             if running && !startupCachePending && !rendersVectors { loader?.request(visible.map(\.id)) }
-            let current = Set(visible)
-            for key in Array(tileLayers.keys) where !current.contains(key) {
-                tileLayers.removeValue(forKey: key)?.removeFromSuperlayer()
-            }
-            // Resizes cannot accumulate unbounded decoded images; the disk cache retains reusable tiles.
-            let retained = Set(visible.map(\.id))
-            tiles = tiles.filter { retained.contains($0.key) }
-            graded = graded.filter { retained.contains($0.key) }
         }
         if running && usesOnlineVector && !startupCachePending {
-            vectorSource.configure(settings: settings, ink: ink, scale: backingScale * size.width / viewport.width)
+            vectorSource.configure(settings: settings, ink: ink, background: background, scale: backingScale * size.width / viewport.width)
             vectorSource.update(visible)
-            if !vectorWasReady && vectorSource.map != nil {
+            if !vectorWasReady && vectorSource.complete {
                 if !awaitingStartupVectors { retainVectorFallbackForFade() }
                 awaitingStartupVectors = false
                 overlayDirty = true
@@ -276,8 +298,68 @@ final class CityDriftScene: SaverScene {
             }
             if vectorRevision != vectorSource.revision { vectorRevision = vectorSource.revision; starterDirty = true }
         }
+        // Only request the viewport reached by this motion step. Do not let
+        // the camera outrun a published surface or skip ahead after a stall.
+        // The tour and bundled fallback keep their independent clocks.
+        let ready = completeViewport
+        waitingForCoverage = !usesVectorMap && !ready && presentedMap != nil
+        if waitingForCoverage, var previous = presentedMap {
+            // A resize can expose more than the entire old map. Aspect-fill
+            // its known-good viewport until the new geometry is published.
+            let fit = min(1, previous.viewport.width / viewport.width, previous.viewport.height / viewport.height)
+            let fitted = CGSize(width: viewport.width * fit, height: viewport.height * fit)
+            let safe = constrained(center, viewport: fitted, tiles: previous.placements)
+            let step = motion.elapsed - previous.elapsed
+            // A failed request can pin both axes against a corner. Continue
+            // the route inside the common area of the two maps, so even a
+            // very late replacement can be shown at the same camera position.
+            if pending && step > 0 && hypot(safe.x - previous.center.x, safe.y - previous.center.y) < step * 0.05 {
+                driftingInsideCoverage = true
+            }
+            let overlap = coverage(placements).intersection(coverage(previous.placements))
+            if driftingInsideCoverage && overlap.width >= fitted.width && overlap.height >= fitted.height {
+                let x = max(0, overlap.width - fitted.width) / 2
+                let y = max(0, overlap.height - fitted.height) / 2
+                let local = CGPoint(x: overlap.midX + drift.x * x / 160, y: overlap.midY + drift.y * y / 160)
+                previous.center = previous.toward(local, time: motion.elapsed)
+            } else {
+                previous.center = safe
+            }
+            previous.elapsed = motion.elapsed
+            presentedMap = previous
+            return (previous.center, fitted)
+        }
+        if ready {
+            presentedMap = PresentedMap(center: center, elapsed: motion.elapsed, viewport: viewport, placements: placements)
+        }
+        if !rendersVectors && needsPruning { discardObsoleteTiles() }
         return (center, viewport)
     }
+
+    private func coverage(_ tiles: [TilePlacement]) -> CGRect {
+        // Mercator.viewport is row-major and keeps unwrapped world coordinates.
+        guard let first = tiles.first, let last = tiles.last else { return .null }
+        return CGRect(x: first.x * 256, y: first.y * 256,
+                      width: (last.x - first.x + 1) * 256, height: (last.y - first.y + 1) * 256)
+    }
+
+    private func constrained(_ center: CGPoint, viewport: CGSize, tiles: [TilePlacement]) -> CGPoint {
+        let frame = coverage(tiles)
+        guard !frame.isNull else { return center }
+        return CGPoint(x: min(frame.maxX - viewport.width / 2, max(frame.minX + viewport.width / 2, center.x)),
+                       y: min(frame.maxY - viewport.height / 2, max(frame.minY + viewport.height / 2, center.y)))
+    }
+
+    private func discardObsoleteTiles() {
+        let current = Set(placements)
+        for key in Array(tileLayers.keys) where !current.contains(key) {
+            tileLayers.removeValue(forKey: key)?.removeFromSuperlayer()
+        }
+        let retained = Set(placements.map(\.id))
+        tiles = tiles.filter { retained.contains($0.key) }
+        graded = graded.filter { retained.contains($0.key) }
+    }
+
     private func prepareCachedVisits(viewport: CGSize) {
         guard running, reuseCache, !usesVectorMap else { return }
         if usesOnlineVector { prepareVectorVisits(viewport: viewport); return }
@@ -341,14 +423,14 @@ final class CityDriftScene: SaverScene {
     }
     var isDisplayingBundledMap: Bool {
         !isAwaitingStartupMap && bundledMap != nil && fixture == nil &&
-            (usesVectorMap || (vectorSource.map == nil && rasterFadeStart == nil))
+            (usesVectorMap || (!vectorWasReady && rasterFadeStart == nil))
     }
     var displayedCityLabel: String { displayedCity.name.uppercased() + (isDisplayingBundledMap ? "*" : "") }
     var isAwaitingStartupMap: Bool {
         (reuseCache && !usesVectorMap && !hasStarted) || startupCachePending || awaitingStartupVectors
     }
     private var displayedCity: MapCity {
-        if !usesVectorMap && vectorSource.map == nil && rasterFadeStart == nil && starterMaps[city] == nil {
+        if !usesVectorMap && !vectorWasReady && rasterFadeStart == nil && starterMaps[city] == nil {
             return fallbackCity ?? city
         }
         return city
@@ -357,7 +439,7 @@ final class CityDriftScene: SaverScene {
         if starterScale != scale { starterScale = scale; starterDirty = true }
         guard starterDirty else { return }
         starterLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
-        if usesOnlineVector && vectorSource.map != nil {
+        if usesOnlineVector && vectorWasReady {
             if let surface = vectorSource.surface {
                 starterLayer.addSublayer(surface.layer())
                 for layer in vectorSource.layers where layer is CATextLayer { starterLayer.addSublayer(layer) }
@@ -369,16 +451,8 @@ final class CityDriftScene: SaverScene {
             if starterPathCity != identity {
                 starterPaths = starter.paths(); starterPathCity = identity
             }
-            let paths = starterPaths
-            if rendersVectors {
-                for layer in starter.detailLayers(settings: settings, ink: ink) { starterLayer.addSublayer(layer) }
-            }
-            for (kind, width) in [("minor", 0.65), ("tertiary", 1.0), ("secondary", 1.4), ("primary", 1.8), ("trunk", 2.2), ("motorway", 2.6)] {
-                guard let path = paths[kind] else { continue }
-                let road = CAShapeLayer(); road.name = "road"; road.path = path; road.fillColor = nil
-                road.strokeColor = ink.cgColor
-                road.lineWidth = width; road.lineCap = .round; road.lineJoin = .round
-                starterLayer.addSublayer(road)
+            for layer in starter.geometryLayers(settings: settings, ink: ink, paths: starterPaths, includeDetails: rendersVectors) {
+                starterLayer.addSublayer(layer)
             }
             if rendersVectors {
                 for layer in starter.labelLayers(settings: settings, ink: ink, scale: scale) { starterLayer.addSublayer(layer) }
@@ -421,7 +495,7 @@ final class CityDriftScene: SaverScene {
         starterLayer.opacity = openingOpacity
         starterLayer.anchorPoint = .zero; starterLayer.bounds = mapLayer.bounds
         starterLayer.position = mapLayer.position; starterLayer.setAffineTransform(mapLayer.affineTransform())
-        if usesOnlineVector && vectorSource.map == nil && bundledMap != nil {
+        if usesOnlineVector && !vectorWasReady && bundledMap != nil {
             // The bundled scene keeps moving even while the first online viewport
             // is held steady for complete loading and repeatable cache startup.
             let drift = Mercator.drift(fallbackMotion.elapsed, bearing: city.longitude * .pi / 180)
@@ -434,7 +508,8 @@ final class CityDriftScene: SaverScene {
         // Keep an already visible map opaque as it moves; new visits start hidden.
         mapLayer.opacity = rendersVectors ? 0 : Float(rasterFadeStart.map { min(1, max(0, (time - $0) / 1.2)) } ?? 0)
         mapLayer.opacity *= openingOpacity
-        for tile in rendersVectors ? [] : placements {
+        let displayed = waitingForCoverage ? presentedMap?.placements ?? [] : placements
+        for tile in rendersVectors ? [] : displayed {
             guard let image = image(for: tile.id) else { continue }
             let layer: CALayer
             if let existing = tileLayers[tile] { layer = existing }

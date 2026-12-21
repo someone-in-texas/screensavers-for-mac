@@ -1,11 +1,15 @@
 import AppKit
 import QuartzCore
 
-final class FlourishScene: SaverScene {
+final class FlourishScene: SaverScene, WallpaperSource {
     private var settings=FlourishSettings()
     private let explicitSeed:UInt64?
     private var sessionSeed:UInt64
     private var resolved:UInt64=0
+    private var paperSeed: UInt64 = 0
+    private var fadingSeed: UInt64?
+    private var cycleSeed: UInt64 { resolved &+ UInt64(cycle) &* 7919 }
+    private var wallpaper: FlourishWallpaperState?
     private(set) var growth:FlourishGrowth?
     private var previous:Double?
     private var running=false,dirty=true
@@ -13,12 +17,31 @@ final class FlourishScene: SaverScene {
     private let canvas=CALayer(),art=CALayer(),old=CALayer()
     private var stems:[CAShapeLayer]=[],ornaments:[CALayer]=[],counts:[Int]=[]
     init(seed:UInt64?=nil){explicitSeed=seed;sessionSeed=seed ?? UInt64.random(in:0...UInt64.max)}
+    convenience init(wallpaper: FlourishWallpaperState) {
+        self.init(seed: wallpaper.seed)
+        settings = wallpaper.settings
+        self.wallpaper = wallpaper
+    }
+    func wallpaperCheckpoint() -> WallpaperCheckpoint? {
+        guard !dirty, let growth else { return nil }
+        let age = max(0, growth.presentationAge)
+        return FlourishWallpaperState(settings: settings, seed: cycleSeed, paperSeed: paperSeed,
+                                     fadingSeed: age < 14 ? fadingSeed : nil, age: age).checkpoint()
+    }
+    private func snapshot(size: CGSize) -> CGImage? {
+        let factor = 1600 / max(size.width, size.height)
+        guard let context = bitmap(width: max(1, Int(size.width * factor)), height: max(1, Int(size.height * factor))) else { return nil }
+        let scale = factor * size.height / 900
+        context.scaleBy(x: scale, y: scale)
+        art.render(in: context)
+        return context.makeImage()
+    }
     func start(){running=true;previous=nil;if explicitSeed==nil {sessionSeed=UInt64.random(in:0...UInt64.max);dirty=true}}
     func stop(){running=false;previous=nil}
     func apply(_ value:SaverSettings){let next=value.flourish.sanitized();if next != settings {dirty=true};settings=next}
     private func reset(aspect:Double,date:Date) {
         resolved=explicitSeed ?? settings.seedBehavior.resolve(fresh:sessionSeed,fixed:settings.seed,date:date)
-        growth=FlourishGrowth(seed:resolved &+ UInt64(cycle)&*7919,aspect:aspect,settings:settings)
+        growth=FlourishGrowth(seed:cycleSeed,aspect:aspect,settings:settings)
         stems.forEach{$0.removeFromSuperlayer()};ornaments.forEach{$0.removeFromSuperlayer()};stems=[];ornaments=[];counts=[]
     }
     func updateLayer(_ root:CALayer,size:CGSize,time:Double,date:Date)->Bool {
@@ -27,12 +50,26 @@ final class FlourishScene: SaverScene {
         if canvas.superlayer !== root {canvas.removeFromSuperlayer();root.addSublayer(canvas);canvas.masksToBounds=true;if art.superlayer==nil{canvas.addSublayer(old);canvas.addSublayer(art)}}
         canvas.frame=CGRect(origin:root.bounds.origin,size:size)
         let a=Double(size.width/size.height),scale=Double(size.height)/900
+        let replayAge = wallpaper.map { $0.age + time * settings.speed }
+        if let replayAge, let growth, replayAge < growth.presentationAge { dirty = true }
         if dirty || abs(a-aspect)>0.001 {
             aspect=a;cycle=0;reset(aspect:a,date:date);previous=nil;old.contents=nil;dirty=false
+            paperSeed = wallpaper?.paperSeed ?? resolved
+            fadingSeed = wallpaper?.fadingSeed
+            // Only a crossfade needs the previous drawing. Its growth has
+            // finished well before the cycle ends, so a seed is sufficient.
+            if let fadingSeed {
+                let prior = FlourishScene(wallpaper: .init(settings: settings, seed: fadingSeed,
+                                                          paperSeed: paperSeed, fadingSeed: nil, age: 280))
+                let layer = CALayer()
+                layer.bounds = CGRect(origin: .zero, size: size)
+                _ = prior.updateLayer(layer, size: size, time: 0, date: date)
+                old.contents = prior.snapshot(size: size)
+            }
             canvas.backgroundColor=settings.palette.background.color.cgColor
             if settings.background != .clean {
                 let c=bitmap(width:512,height:512)!;c.setFillColor(settings.palette.background.color.cgColor);c.fill(CGRect(x:0,y:0,width:512,height:512))
-                var r=ArtRandom(state:resolved)
+                var r=ArtRandom(state:paperSeed)
                 for _ in 0..<17000 {c.setFillColor(NSColor.black.withAlphaComponent(settings.background == .vellum ? 0.013 : 0.028).cgColor);c.fillEllipse(in:CGRect(x:r.next()*512,y:r.next()*512,width:0.3+r.next()*0.7,height:0.3+r.next()*0.3))}
                 let backing=min(2,3072/max(Double(size.width),Double(size.height))),b=bitmap(width:max(1,Int(size.width*backing)),height:max(1,Int(size.height*backing)))!
                 b.draw(c.makeImage()!,in:CGRect(x:0,y:0,width:512,height:512),byTiling:true);canvas.contents=b.makeImage()
@@ -40,11 +77,12 @@ final class FlourishScene: SaverScene {
         }
         art.bounds=CGRect(x:0,y:0,width:growth!.width,height:900);art.anchorPoint = .zero;art.position = .zero;art.transform=CATransform3DMakeScale(scale,scale,1)
         old.frame=canvas.bounds
-        if running,let previous {growth?.advance(max(0,time-previous))};previous=running ? time : nil
-        if growth!.age>280 {
-            let snapshotScale=min(1600/Double(size.width),1600/Double(size.height))
-            let c=bitmap(width:max(1,Int(size.width*snapshotScale)),height:max(1,Int(size.height*snapshotScale)))
-            if let c {c.scaleBy(x:snapshotScale*scale,y:snapshotScale*scale);art.render(in:c);old.contents=c.makeImage();old.opacity=1}
+        if let replayAge { growth?.advanceToAge(replayAge) }
+        else if running,let previous {growth?.advance(max(0,time-previous))}
+        previous=running ? time : nil
+        if wallpaper == nil && growth!.age>280 {
+            old.contents = snapshot(size: size)
+            fadingSeed = cycleSeed
             cycle+=1;reset(aspect:a,date:date)
         }
         guard let g=growth else{return true}

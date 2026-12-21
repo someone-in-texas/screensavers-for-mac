@@ -31,10 +31,21 @@ struct StarterMap: Decodable {
         return paths.mapValues { $0 as CGPath }
     }
 
-    /// Geometry stays vector all the way to the display. Each feature
-    /// category has independent layers; toggles never erase details from a bitmap.
-    func detailLayers(settings: SaverSettings, ink: NSColor) -> [CALayer] {
-        var layers: [CALayer] = []
+    func geometryLayers(settings: SaverSettings, ink: NSColor, paths: [String: CGPath], includeDetails: Bool = true) -> [CAShapeLayer] {
+        var layers = includeDetails ? detailLayers(settings: settings, ink: ink) : []
+        for (kind, width) in [("minor", 0.65), ("tertiary", 1.0), ("secondary", 1.4),
+                              ("primary", 1.8), ("trunk", 2.2), ("motorway", 2.6)] {
+            guard let path = paths[kind] else { continue }
+            let road = CAShapeLayer()
+            road.name = "road"; road.path = path; road.fillColor = nil
+            road.strokeColor = ink.cgColor; road.lineWidth = width
+            road.lineCap = .round; road.lineJoin = .round; layers.append(road)
+        }
+        return layers
+    }
+
+    func detailLayers(settings: SaverSettings, ink: NSColor) -> [CAShapeLayer] {
+        var layers: [CAShapeLayer] = []
         var paths: [String: CGMutablePath] = [:]
         for area in areas ?? [] where area.kind == "water" ? settings.water : settings.parks {
             let path = paths[area.kind] ?? CGMutablePath()

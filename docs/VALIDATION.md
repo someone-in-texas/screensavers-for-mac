@@ -1,5 +1,96 @@
 # Validation
 
+## 1.1.0 local review — 2026-12-21
+
+### Wallpaper
+
+Run `make test-wallpaper` for the focused offline pass. All 167 checks
+passed, including the four scene formats, source-frame reconstruction,
+deterministic slowdown, invalid messages, stale sessions, desktop ownership
+and cancellation on simulated sleep, Space, session and display changes.
+The suite uses temporary preferences, a private notification channel and
+a mock desktop. It never changes the real wallpaper. Inspect the start,
+slowing, frozen and later PNGs in `build/smoke/wallpaper/`. Frozen and later
+images must match byte for byte in wide, portrait and small views. The
+collection smoke test captures all four panels with desktop actions disabled.
+
+Additional local tests passed 320 comparisons across Diagonals presets,
+long Dapple simulations, different Flourish ages and styles, and Paper Sky
+camera blends. A two-display simulation passed 124 checks across 12 rounds,
+including separate images, crossed and late replies, disconnection and
+restoration after reconnection.
+
+Manual testing on macOS 27.2.1 used one 3420 × 2214 Retina display with a
+static HEIC desktop. Previewing all four savers and exporting a native-size
+Paper Sky PNG left the desktop unchanged. The app’s controller applied
+each wallpaper through AppKit and restored the original file, scaling,
+clipping and fill color after each one. The test covered Freeze and both
+slowdowns. The first trial exposed a delay before the new URL became
+readable. The app now sends the full options and waits for readback before
+reporting success.
+
+A sandboxed test sender exercised the paired path on the same display
+through a private channel. The controller ignored a session while off.
+After opt-in it applied four successive scenes exactly once each, rotated
+two files and restored the original desktop in one step. The test ended
+with pairing off and no transition work pending.
+
+The installed Paper Sky Options sheet showed 1.1.0 in System Settings.
+A preview started a separate display-sized view with `isPreview == false`.
+The fix checks for System Settings before granting or accepting a session.
+Repeating Options and the full-screen preview with the app’s controller
+and a mock desktop produced zero writes. Quit System Settings before
+testing a real saver session.
+
+### City Drift
+
+The 196 focused vector and coverage checks include neighboring roads and
+translucent water, nonintegral scales, capped resolution, partial rows,
+out-of-order responses, a 20-second outage, resizing and HTTP 503 backoff.
+They inspect edge pixels and layer positions through the first frame after
+a replacement arrives. A delayed map must stay covered without a camera jump.
+
+Six views drawn from isolated copies of existing London and San Francisco
+cache entries covered 1×, 1.5× and 2× scales, portrait and 3840 × 2160 output.
+All 7,200 frames stayed covered with distinct camera positions. A separate
+28,800-frame simulation covered eight cities in both online styles, using
+mock replies, delays and timeouts. No frame exposed a gap or exceeded the
+camera speed limit. No map was downloaded. The offline coastal-water and
+shipped harbor checks also passed.
+
+### Release checks
+
+`make release-check` passed with 2,598,179 offline checks, 27 public
+installer fixtures, all thirteen native bundles, five aspect ratios, two
+78-cycle Options passes, twelve collection previews, 455 AI helper checks
+and the personal saver scaffold. `make test-soak` also passed 60 scene
+switches and 60 Options ownership checks. `make security-check` passed
+the local dependency, workflow and history scans.
+
+Both packs passed DMG and ZIP checks, SHA-256 verification and disposable
+install and update tests. The arm64 bundles are ad-hoc signed. The local
+packages are unnotarized. Only the standard pack includes the wallpaper
+guide. Both generated installer commands pin v1.1.0.
+
+A separate local installation updated the five requested savers and the
+collection app. All six matched the tested build and passed signature and
+architecture checks. The other eight savers and the helper were unchanged.
+The installed app opened the Paper Sky preview with pairing off.
+
+### Before publication
+
+- Quit System Settings, start a new supported session, and test ordinary
+  dismissal and authenticated unlock. A slowdown can finish behind the lock
+  screen. Check the panel status, the resulting still and Restore Previous.
+- Test a display reconnect, sleep and wake, a Space change and user switching.
+  Check cancellation, fresh opt-in and preservation of a newer desktop choice.
+- Repeat on two physical monitors with different scales. Check that each
+  wallpaper lands on the right display. Watch City Drift across boundaries,
+  especially open water and the top corners, with a slow connection and on
+  recovery.
+- Run CI including CodeQL and the security jobs on the final revision.
+  See [release checks](RELEASING.md) and the [wallpaper guide](WALLPAPER.md).
+
 ## 1.0.0 local review — 2026-10-23
 
 `make build` and the complete `Scripts/test.sh` passed: 2,598,144 offline

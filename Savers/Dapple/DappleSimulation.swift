@@ -28,12 +28,49 @@ struct DappleSimulation {
     let terrain: DappleTerrain
     var settings: DappleSettings
     private var remainder = 0.0
+    private let initialEvents: Bool
+
+    static func dotCount(aspect: Double, settings: DappleSettings) -> Int {
+        let base = settings.density == .sparse ? 18.0 : settings.density == .full ? 36.0 : 25.0
+        return max(10, min(48, Int(base * sqrt(max(320, aspect * 900) / 1440) * (settings.motion == .zen ? 0.65 : 1))))
+    }
+
+    func wallpaperState(seed: UInt64, aspect: Double) -> DappleWallpaperState {
+        DappleWallpaperState(settings: settings, seed: seed, initialEvents: initialEvents, aspect: aspect,
+                             elapsed: time, remainder: remainder, dots: dots.map {
+            [$0.x, $0.y, $0.vx, $0.vy, $0.congestion, $0.migration, $0.squash, $0.rotation, $0.nextHop]
+        })
+    }
+
+    init(wallpaper: DappleWallpaperState) {
+        var initial = wallpaper.settings
+        initial.events = wallpaper.initialEvents
+        self.init(seed: wallpaper.seed, aspect: wallpaper.aspect, settings: initial)
+        settings = wallpaper.settings; time = wallpaper.elapsed; remainder = wallpaper.remainder
+        for (index, values) in wallpaper.dots.enumerated() {
+            dots[index].x = values[0]; dots[index].y = values[1]
+            dots[index].vx = values[2]; dots[index].vy = values[3]
+            dots[index].congestion = values[4]; dots[index].migration = values[5]
+            dots[index].squash = values[6]; dots[index].rotation = values[7]; dots[index].nextHop = values[8]
+        }
+    }
+
+    /// The longest slowdown advances one second. Replay every physics step
+    /// even when the presenter dropped a frame or directly requests the still.
+    mutating func advanceWallpaper(_ interval: Double) {
+        var remaining = min(1, max(0, interval))
+        while remaining > 0 {
+            advance(min(0.25, remaining))
+            remaining -= 0.25
+        }
+    }
+
     init(seed: UInt64, aspect: Double, settings: DappleSettings) {
         self.settings = settings.sanitized(); width = max(320, aspect * 900)
+        initialEvents = settings.events
         var random = DappleRandom(state: seed)
         terrain = DappleTerrain(phase: random.next() * .pi * 2)
-        let base = settings.density == .sparse ? 18.0 : settings.density == .full ? 36.0 : 25.0
-        let count = max(10, min(48, Int(base * sqrt(width / 1440) * (settings.motion == .zen ? 0.65 : 1))))
+        let count = Self.dotCount(aspect: aspect, settings: settings)
         for i in 0..<count {
             let anchor = i % 9 == 0
             let radius = (anchor ? 51 + random.next() * 16 : 18 + pow(random.next(), 0.65) * 22) * (settings.size == .small ? 0.72 : settings.size == .large ? 1.25 : 1)

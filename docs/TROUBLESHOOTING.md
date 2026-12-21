@@ -12,7 +12,7 @@ Terminal error and macOS version when reporting the issue.
 
 ## Native previews and direct Options
 
-The 1.0 standard pack includes **Screensavers for Mac.app** in `~/Applications`.
+The standard pack includes **Screensavers for Mac.app** in `~/Applications`.
 Use it to browse, preview fullscreen, and open the same saved Options directly if
 System Settings fails to present its remote sheet. Quit and reopen System Settings
 after installing an update; a running saver host can retain an older loaded bundle.
@@ -67,8 +67,25 @@ The standard and AI packs retain independent destinations and user preferences.
 
 ## City Drift on mixed-scale displays
 
-1.0 replaces the online vector map's implicit Core Animation raster cache with one
-bounded backing image per complete viewport, while keeping labels native. Offline
-checks cover fractional translation and changing 1×/2× scale. If grid lines remain,
-include the map style, palette, display sizes/scales, and loaded version in the report.
-The Traditional raster mode follows a separate tile-rendering path.
+In 1.1, online vectors use one opaque image with pixel-aligned boundaries.
+While a new row or column loads, City Drift keeps the camera within the last
+complete map. The route can bend along an edge while the network catches up.
+If you see a grid or an empty strip, include the loaded version, map style,
+palette, city label, display sizes and scales. A photo with a few landmarks
+helps identify the affected boundary. Traditional maps use separate raster tiles.
+
+## Wallpaper controls or updates are missing
+
+Install both the 1.1 collection app and the matching saver. Select Diagonals,
+Dapple, Flourish or Paper Sky in the app. Use **Wallpaper… → Preview** to
+check the artwork without touching the desktop. To follow screen saver
+sessions, turn on pairing, quit System Settings with **⌘Q** and start a new
+session. Check the panel status. The app skips automatic updates while
+System Settings is running to prevent its previews from changing your desktop.
+Collection Shuffle sessions won’t connect.
+
+Pairing starts off and can pause after a display, Space or session change.
+If the desktop changed, check your selection before turning it back on.
+**Restore Previous** works in the original Space while the app is still
+running. If a display was disconnected, reconnect it and retry.
+See [Wallpaper](WALLPAPER.md) for dynamic desktops, storage and unlock timing.

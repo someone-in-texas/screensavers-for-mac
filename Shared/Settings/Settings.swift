@@ -1,7 +1,7 @@
 import AppKit
 import ScreenSaver
 
-enum SaverKind: String, CaseIterable {
+enum SaverKind: String, CaseIterable, Codable {
     case worldClockRoom, cityDrift, voxelCosmos, paperSky, dapple, flourish, lattice, strawberryFieldsForever, goodResearchTakesTime, yearsInBloom, commonplace, diagonals, collectionShuffle
     var title: String {
         switch self { case .collectionShuffle: return "Collection Shuffle"; case .diagonals: return "Diagonals"; case .yearsInBloom: return "Years in Bloom"; case .commonplace: return "Commonplace"; case .worldClockRoom: return "World Clock Room"; case .cityDrift: return "City Drift"; case .voxelCosmos: return "Voxel Cosmos"; case .paperSky: return "Paper Sky"; case .dapple: return "Dapple"; case .flourish: return "Flourish"; case .lattice: return "Lattice"; case .strawberryFieldsForever: return "Strawberry Fields Forever"; case .goodResearchTakesTime: return "Good Research Takes Time" }

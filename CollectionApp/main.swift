@@ -20,10 +20,12 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
     private let wallpaperButton=NSButton(title:"Wallpaper…",target:nil,action:nil)
     private var wallpaper: WallpaperController?
     private var wallpaperPanel: NSWindow?
-    private let pairingToggle=NSButton(checkboxWithTitle:"Pair Diagonals with wallpaper while this app runs",target:nil,action:nil)
+    private let wallpaperHeading = NSTextField(labelWithString: "")
+    private let pairingToggle = NSButton(checkboxWithTitle: "Pair all four screen savers while this app runs", target: nil, action: nil)
+    private let filesButton = NSButton(title: "Show Files", target: nil, action: nil)
     private let displayPicker = NSPopUpButton()
     private let motionPicker = NSSegmentedControl(labels: ["Freeze", "Slow 1.5 s", "Slow 3 s"], trackingMode: .selectOne, target: nil, action: nil)
-    private let wallpaperStatus = NSTextField(wrappingLabelWithString: "Pairing is off. Select Diagonals to preview, save or set wallpaper.")
+    private let wallpaperStatus = NSTextField(wrappingLabelWithString: "Pairing is off. You can use the controls above without turning it on.")
     private let previewButton = NSButton(title: "Preview", target: nil, action: nil)
     private let exportButton = NSButton(title: "Save PNG…", target: nil, action: nil)
     private let desktopButton = NSButton(title: "Set Wallpaper", target: nil, action: nil)
@@ -55,7 +57,12 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
             stage.leadingAnchor.constraint(equalTo:title.leadingAnchor),stage.trailingAnchor.constraint(equalTo:title.trailingAnchor),stage.topAnchor.constraint(equalTo:subtitle.bottomAnchor,constant:20),stage.bottomAnchor.constraint(equalTo:buttons.topAnchor,constant:-20),
             buttons.leadingAnchor.constraint(equalTo:title.leadingAnchor),buttons.bottomAnchor.constraint(equalTo:content.bottomAnchor,constant:-22)
         ])
-        let menu=NSMenu(),item=NSMenuItem(),appMenu=NSMenu();appMenu.addItem(withTitle:"Quit Screensavers for Mac",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");item.submenu=appMenu;menu.addItem(item);NSApp.mainMenu=menu
+        let menu = NSMenu(), item = NSMenuItem(), appMenu = NSMenu()
+        let wallpaperItem = appMenu.addItem(withTitle: "Wallpaper…", action: #selector(showWallpaper), keyEquivalent: "")
+        wallpaperItem.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Screensavers for Mac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.submenu = appMenu; menu.addItem(item); NSApp.mainMenu = menu
         table.selectRowIndexes(IndexSet(integer:kinds.firstIndex(of:.diagonals) ?? 0),byExtendingSelection:false)
         window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
         if smoke {DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {self.smokeCycle(0)}}
@@ -80,7 +87,7 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
         title.stringValue=kind.title
         subtitle.stringValue=kind == .collectionShuffle ? "Choose your mix in Options. Each saver uses its own saved settings." : kind == .cityDrift ? "Preview cached and bundled maps. Online maps are optional." : "Explore the same artwork and settings used by the native screen saver."
         network.isHidden=kind != .cityDrift && kind != .collectionShuffle
-        wallpaperButton.isHidden=kind != .diagonals
+        wallpaperButton.isHidden = kind.wallpaperStateType == nil
         guard let view=CollectionPreviewView(frame:stage.bounds,isPreview:true,kind:kind,scene:scene,settingsStore:store) else {return}
         view.autoresizingMask=[.width,.height];stage.addSubview(view);preview=view;view.startAnimation()
         refreshWallpaperControls()
@@ -98,6 +105,7 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
                 self.wallpaperStatus.stringValue = message
                 self.pairingToggle.state = self.wallpaper?.enabled == true ? .on : .off
                 self.restoreWallpaperButton.isEnabled = self.wallpaper?.canRestore == true
+                self.refreshFilesButton()
             }
         }
         if let wallpaperPanel {
@@ -105,12 +113,10 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
             wallpaperPanel.makeKeyAndOrderFront(nil)
             return
         }
-        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 394),
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 446),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        panel.title = "Diagonals Wallpaper"
         panel.isReleasedWhenClosed = false
-        let heading = NSTextField(labelWithString: "Use the current Diagonals artwork")
-        heading.font = .systemFont(ofSize: 17, weight: .semibold)
+        wallpaperHeading.font = .systemFont(ofSize: 17, weight: .semibold)
         let displayLabel = NSTextField(labelWithString: "Display")
         displayPicker.setAccessibilityLabel("Wallpaper display")
         displayPicker.widthAnchor.constraint(lessThanOrEqualToConstant: 350).isActive = true
@@ -121,7 +127,7 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
         motionPicker.target = self
         motionPicker.action = #selector(changeMotion)
         let motion = NSStackView(views: [motionLabel, motionPicker])
-        let hint = NSTextField(wrappingLabelWithString: "Preview and Save PNG leave the desktop unchanged. Set Wallpaper affects the current Space. Reduce Motion freezes the artwork immediately.")
+        let hint = NSTextField(wrappingLabelWithString: "Preview and Save PNG leave your desktop unchanged. Set Wallpaper changes the selected display in this Space. Reduce Motion skips the slowdown.")
         hint.textColor = .secondaryLabelColor
         previewButton.target = self
         previewButton.action = #selector(previewWallpaper)
@@ -132,16 +138,20 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
         let actions = NSStackView(views: [previewButton, exportButton, desktopButton])
         pairingToggle.target = self
         pairingToggle.action = #selector(changePairing)
-        let explanation = NSTextField(wrappingLabelWithString: "Pairing applies new Diagonals saver sessions to their own displays while this app runs. Restore before quitting to recover earlier images. Dynamic wallpapers may lose their animation.")
+        let explanation = NSTextField(wrappingLabelWithString: "Quit System Settings to pair. When Diagonals, Dapple, Flourish or Paper Sky ends, its last scene becomes a still on that display. Changing Spaces turns pairing off. Restore before quitting this app. Dynamic wallpapers may lose their animation.")
         explanation.textColor = .secondaryLabelColor
         restoreWallpaperButton.target = self
         restoreWallpaperButton.action = #selector(restoreWallpaper)
         restoreWallpaperButton.isEnabled = false
+        filesButton.target = self
+        filesButton.action = #selector(showWallpaperFiles)
+        filesButton.toolTip = "Open the folder of saved desktop images in Finder"
+        let recovery = NSStackView(views: [restoreWallpaperButton, filesButton])
         wallpaperStatus.font = .systemFont(ofSize: 12)
         let divider = NSBox()
         divider.boxType = .separator
-        let stack = NSStackView(views: [heading, displays, motion, hint, actions, divider,
-                                        pairingToggle, explanation, restoreWallpaperButton, wallpaperStatus])
+        let stack = NSStackView(views: [wallpaperHeading, displays, motion, hint, actions, divider,
+                                        pairingToggle, explanation, recovery, wallpaperStatus])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 11
@@ -170,24 +180,45 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
         refreshWallpaperControls()
     }
     private func refreshWallpaperControls() {
-        guard wallpaperPanel != nil else { return }
+        guard let wallpaperPanel else { return }
+        let kind = preview?.store.kind
+        if let kind, kind.wallpaperStateType != nil {
+            wallpaperPanel.title = kind.title + " Wallpaper"
+            wallpaperHeading.stringValue = "Use the current " + kind.title + " artwork"
+        } else {
+            wallpaperPanel.title = "Wallpaper"
+            wallpaperHeading.stringValue = "Select Diagonals, Dapple, Flourish or Paper Sky"
+        }
+        refreshFilesButton()
         let selection = selectedDisplay ?? window.screen.flatMap(WallpaperTransport.displayID)
         displayPicker.removeAllItems()
         for (index, screen) in NSScreen.screens.enumerated() {
             guard let id = WallpaperTransport.displayID(screen) else { continue }
-            let pixels = DiagonalsScene.renderSize(screen.frame.size, scale: screen.backingScaleFactor)
+            let pixels = WallpaperRenderers.pixels(screen.frame.size, scale: screen.backingScaleFactor)
             displayPicker.addItem(withTitle: "\(index + 1). \(screen.localizedName)  ·  \(Int(pixels.width)) × \(Int(pixels.height))")
             displayPicker.lastItem?.representedObject = NSNumber(value: id)
             if id == selection { displayPicker.select(displayPicker.lastItem) }
         }
-        let ready = preview?.scene is WallpaperSource && selectedDisplay != nil && !smoke
+        let ready = kind?.wallpaperStateType != nil && preview?.scene is WallpaperSource && selectedDisplay != nil && !smoke
         previewButton.isEnabled = ready
         desktopButton.isEnabled = ready
         exportButton.isEnabled = ready && !exporting
         pairingToggle.isEnabled = !smoke
     }
+    private func refreshFilesButton() {
+        filesButton.isEnabled = wallpaper.map { FileManager.default.fileExists(atPath: $0.folder.path) } ?? false
+    }
+    @objc private func showWallpaperFiles() {
+        guard let folder = wallpaper?.folder, filesButton.isEnabled else { return }
+        NSWorkspace.shared.open(folder)
+    }
     private func currentWallpaperCheckpoint() -> WallpaperCheckpoint? {
-        (preview?.scene as? WallpaperSource)?.wallpaperCheckpoint()
+        guard let kind = preview?.store.kind, kind.wallpaperStateType != nil,
+              let checkpoint = (preview?.scene as? WallpaperSource)?.wallpaperCheckpoint(), checkpoint.kind == kind.rawValue else {
+            wallpaperStatus.stringValue = "The artwork isn’t ready. Wait for the preview and try again."
+            return nil
+        }
+        return checkpoint
     }
     @objc private func changePairing() { wallpaper?.setEnabled(pairingToggle.state == .on) }
     @objc private func changeMotion() {
@@ -205,13 +236,15 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
     @objc private func exportWallpaper() {
         guard !smoke, !exporting, let panel = wallpaperPanel, let checkpoint = currentWallpaperCheckpoint(),
               let display = selectedDisplay, let screen = SystemWallpaperDesktop.screen(display) else { return }
-        let pixels = DiagonalsScene.renderSize(screen.frame.size, scale: screen.backingScaleFactor)
+        let size = screen.frame.size, scale = screen.backingScaleFactor
+        let pixels = WallpaperRenderers.pixels(size, scale: scale)
+        let name = SaverKind(rawValue: checkpoint.kind)?.title ?? "Wallpaper"
         let save = NSSavePanel()
         save.allowedContentTypes = [.png]
-        save.nameFieldStringValue = "Diagonals-\(Int(pixels.width))x\(Int(pixels.height)).png"
+        save.nameFieldStringValue = "\(name)-\(Int(pixels.width))x\(Int(pixels.height)).png"
         save.beginSheetModal(for: panel) { [weak self] response in
             guard let self, response == .OK, let url = save.url else { return }
-            guard let image = WallpaperRenderers.make(checkpoint)?.image(size: pixels, offset: 0) else {
+            guard let image = WallpaperRenderers.make(checkpoint)?.image(size: size, scale: scale, offset: 0) else {
                 self.wallpaperStatus.stringValue = WallpaperError.imageFailed.localizedDescription
                 return
             }
@@ -250,17 +283,31 @@ final class CollectionDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,N
             }
             return
         }
-        if kinds[index] == .diagonals {
+        let kind = kinds[index]
+        let supported = kind.wallpaperStateType != nil
+        precondition(wallpaperButton.isHidden == !supported && (preview?.scene is WallpaperSource) == supported)
+        if supported {
+            precondition(currentWallpaperCheckpoint()?.kind == kind.rawValue)
             showWallpaper()
             guard let panel = wallpaperPanel, let content = panel.contentView else { fatalError("Missing wallpaper panel") }
+            precondition(panel.title == kind.title + " Wallpaper" && wallpaperHeading.stringValue.contains(kind.title))
             content.layoutSubtreeIfNeeded()
             precondition(wallpaper == nil && !desktopButton.isEnabled && !pairingToggle.isEnabled)
             precondition(content.bounds.contains(wallpaperStatus.convert(wallpaperStatus.bounds, to: content)))
             if let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
                 content.cacheDisplay(in: content.bounds, to: rep)
+                // The controls use translucent system colors. Include the
+                // window background so the offline review matches the panel.
+                if let graphics = NSGraphicsContext(bitmapImageRep: rep) {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = graphics
+                    NSColor.windowBackgroundColor.setFill()
+                    content.bounds.fill(using: .destinationOver)
+                    NSGraphicsContext.restoreGraphicsState()
+                }
                 let folder = URL(fileURLWithPath: "build/smoke/wallpaper", isDirectory: true)
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("panel.png"))
+                try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(kind.rawValue)-panel.png"))
             }
             panel.close()
         }

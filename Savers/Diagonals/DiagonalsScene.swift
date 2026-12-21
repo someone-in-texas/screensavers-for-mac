@@ -39,9 +39,7 @@ final class DiagonalsScene: SaverScene, WallpaperSource {
     private var fallbackBuffer: CGContext?
     var elapsed: Double {clock.elapsed}
     func wallpaperCheckpoint() -> WallpaperCheckpoint? {
-        let state = DiagonalWallpaperState(settings: settings, elapsed: elapsed)
-        guard state.isValid, let data = try? JSONEncoder().encode(state) else { return nil }
-        return WallpaperCheckpoint(kind: SaverKind.diagonals.rawValue, state: data)
+        DiagonalWallpaperState(settings: settings, elapsed: elapsed).checkpoint()
     }
     func start() {running=true;clock.pause()}
     func stop() {running=false;clock.pause();metalLayer?.removeFromSuperlayer();metalLayer=nil;renderer=nil;lastFrame=nil;fallbackBuffer=nil}
@@ -81,8 +79,7 @@ final class DiagonalsScene: SaverScene, WallpaperSource {
         return true
     }
     static func renderSize(_ size:CGSize,scale:CGFloat) -> CGSize {
-        let factor=min(max(1,scale),4096/max(1,max(size.width,size.height)))
-        return CGSize(width:max(1,floor(size.width*factor)),height:max(1,floor(size.height*factor)))
+        WallpaperRenderers.pixels(size, scale: scale)
     }
     func draw(in context: CGContext,size:CGSize,time:Double,date:Date) {
         advance(time)

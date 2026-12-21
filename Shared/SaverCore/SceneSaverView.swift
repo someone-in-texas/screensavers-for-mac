@@ -13,6 +13,9 @@ class SceneSaverView: ScreenSaverView {
     private var bufferSize = CGSize.zero
     private let sceneLayer=CALayer()
     private var wallpaperPublisher: WallpaperPublisher?
+    var wallpaperChannel: Notification.Name? {
+        WallpaperPublisher.isSystemHost ? WallpaperTransport.name : nil
+    }
     init?(frame: NSRect, isPreview: Bool, kind: SaverKind, scene: SaverScene? = nil, settingsStore: SettingsStore? = nil) {
         store = settingsStore ?? SettingsStore(kind)
         if let scene { self.scene = scene }
@@ -76,10 +79,11 @@ class SceneSaverView: ScreenSaverView {
     override func layout() { super.layout(); if !presentLayers() { needsDisplay = true } }
     private func presentLayers() -> Bool {
         guard bounds.width > 0, bounds.height > 0, let layer else { return false }
-        if !stopped, !isPreview, wallpaperPublisher == nil, scene is WallpaperSource, isAnimating,
-           WallpaperPublisher.isSystemHost, let screen = window?.screen,
+        if !stopped, !isPreview, wallpaperPublisher == nil, store.kind.wallpaperStateType != nil,
+           scene is WallpaperSource, isAnimating,
+           let channel = wallpaperChannel, let screen = window?.screen,
            let display = WallpaperTransport.displayID(screen) {
-            wallpaperPublisher = WallpaperPublisher(display: display)
+            wallpaperPublisher = WallpaperPublisher(kind: store.kind, display: display, notificationName: channel)
         }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer.contentsScale = window?.backingScaleFactor ?? 1

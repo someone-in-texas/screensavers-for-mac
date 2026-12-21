@@ -32,6 +32,11 @@ Drag Screensavers for Mac.app to Applications for native previews and Options.
 Then open System Settings > Wallpaper > Screen Saver (or Screen Saver on older macOS).
 Under Other > Show All, select a saver and use Options / Screen Saver Options to configure it.
 
+Optional wallpaper
+Select Diagonals, Dapple, Flourish or Paper Sky in the app and choose Wallpaper…
+to preview, save or set a still. Pairing starts off. To recover the earlier
+desktop image, use Restore Previous before quitting. See WALLPAPER.md.
+
 If an ad-hoc build is blocked, use System Settings > Privacy & Security > Open Anyway
 for the specific downloaded saver after checking its source and SHA-256 checksum.
 Never disable Gatekeeper globally.
@@ -70,7 +75,7 @@ fi
 # The public curl installers remain outside the downloaded archives.
     (cd "$stage" && /usr/bin/zip -q -r "$OLDPWD/dist/$base.zip" .)
 }
-cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
+cp LICENSE THIRD_PARTY_NOTICES.md docs/WALLPAPER.md "$stage/"
 package_stage "$stage" "ScreensaversForMac-v$VERSION-$ARCH" 'Screensavers for Mac'
 # Reuse the private stage only after the standard archives are complete.
 find "$stage" -mindepth 1 -maxdepth 1 -exec rm -rf {} +

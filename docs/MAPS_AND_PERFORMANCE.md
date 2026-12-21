@@ -25,6 +25,13 @@ mode and the online fallback also work when City Drift is selected by shuffle.
 Choose **Traditional map · Worldwide** for raster OpenStreetMap imagery;
 its labels and other details are part of the image and cannot be hidden independently.
 
+In 1.1, City Drift clips neighboring vector tiles at whole-pixel boundaries
+before moving the combined map. This reduces the faint grid that can appear
+on scaled displays. In both online modes the camera stays on the last
+complete map while another row or column loads. It can follow an edge or
+take a smaller route through the covered area until the new map is ready.
+The request budget and cache rules stay the same.
+
 All modes offer Original, Ink, Blueprint, Night, Paper and Terminal palettes. Paper
 is the default. Vignette is optional; grain and tint intensity apply to traditional
 maps. The camera curves through horizontal, vertical and diagonal movement, changing

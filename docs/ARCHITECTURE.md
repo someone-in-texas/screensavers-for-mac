@@ -27,6 +27,46 @@ one level of subclassing, with scene behavior implemented through composition.
 `PreviewHost` links these sources directly, and smoke mode additionally loads all thirteen
 built bundles to validate their metadata and Objective-C entry points.
 
+## Wallpaper handoff
+
+[Wallpaper](WALLPAPER.md) is optional. Only Diagonals, Dapple, Flourish and
+Paper Sky implement `WallpaperSource` and appear in the `SaverKind` allowlist.
+A non-preview view in the system saver host announces a new session. The
+collection app grants that session only while explicitly paired, on displays
+present at opt-in. System Settings can create a second full-display host
+with `isPreview == false`. The app checks for System Settings with
+`NSRunningApplication` at both begin and finish and skips those sessions.
+On stop the saver can send its final state once, before
+releasing scene resources. It never writes a desktop image or runs a transition.
+
+`WallpaperCheckpoint` limits scene data to 12,000 bytes. Strict round-trip
+validation keeps the preference decoder’s default recovery out of handoffs.
+Diagonals records active shader time. Dapple records its seed, immutable
+generation inputs, integration remainder and dynamic dot state. Flourish
+replays the current cycle’s growth steps, paper seed and any fading cycle.
+Paper Sky records its flight time and both endpoints of the current camera
+blend. Each renderer owns a separate scene and advances to an absolute offset.
+
+Local distributed notifications use a versioned object string of at most
+20,000 bytes and nil user info. The app checks the source kind, display,
+monotonic timestamp, session and single-use grant. A manual Set revokes an
+older grant for that display. Grants prevent stale updates but do not authenticate
+local apps. The payload supplies no file path. Previews, disabled pairing,
+missed notifications and unsupported sources cannot initiate desktop changes.
+
+The app integrates the velocity curve `(1 - t / duration)²` so the final
+offset is always one third of the selected duration. A click-through desktop
+window presents motion. Freeze skips this window. A serial worker encodes the
+final PNG and the main thread rechecks the desktop URL, file metadata and
+options before invoking `NSWorkspace`. An interrupted transition rejects late
+callbacks. A bounded readback check confirms the new image and options before
+reporting success. The window and timer are released when the transition ends.
+
+Restoration is in memory and scoped to a display and its installed image.
+Use fresh filenames after interruption or relaunch to protect inactive Spaces.
+Within uninterrupted ownership the app rotates two PNGs. The managed folder
+has a 512 MiB limit and never evicts an unknown Space’s desktop.
+
 ## Time and World Clock Room
 
 A monotonic clock integrates camera speed without jumps; a separate wall-clock Date
@@ -71,12 +111,19 @@ The previous eight cities are excluded from the next random choice. Each instanc
 selects another city after roughly two minutes of active elapsed time. A retained
 outgoing layer tree covers the new scene until it is complete, then crossfades over
 1.5 seconds. A fixed PreviewHost city stays fixed. The camera
-follows a rotated 160 × 120 pixel ellipse whose speed never falls to zero, with
+targets a rotated 160 × 120 pixel ellipse with
 a different route bearing per city. Camera speed zero pauses travel but not city
 changes. A separate uncapped monotonic timer keeps the city deadline accurate even
 when frames are delayed; camera deltas remain capped to avoid jumps.
 A view requests only the tiles
 intersecting its current capped viewport, with no extra prefetch margin.
+
+Both online modes hold the last complete tile set during a boundary crossing.
+The camera can travel along a covered edge while the new row or column loads.
+If motion reaches a corner during a prolonged outage, the ellipse fits inside
+the area shared by the two viewports. Recovery is capped at the maximum speed
+of the original path. The city timer advances independently. A larger vector
+viewport temporarily fills from the previous map until the new one is complete.
 
 A background serial queue owns tile scheduling and cache access. Up to two requests
 run per scene; each city visit has a hard limit of 256 network requests.
@@ -208,14 +255,15 @@ Oversized transfers fail quietly instead of being mistaken for cancelled viewpor
 geometry, including residential roads, street-name geometry, water/ocean polygons,
 waterways, green areas and named POIs. Road lines and polygon rings are composed as
 vectors before preparing a single bounded backing image for online presentation.
-The scene retains its previous complete geometry while a new visible tile arrives.
+The source preserves each tile’s buffered geometry for smooth road joins.
+It clips each tile to an exact integer rectangle in one opaque sRGB image.
+Only the artwork is antialiased, so adjacent tiles neither double-paint the
+same water and park pixels nor leave a transparent strip at a shared edge.
 Composition, road/detail paths, label collision layout and detached presentation
 layers are prepared on a serial background queue. At most one
 composition runs per source, with new work coalesced and version/generation checks
-rejecting obsolete results. The previous complete geometry remains visible. A
-single backing image replaces implicit layer rasterization to avoid internal tile
-seams during fractional motion; labels remain native layers. Camera recovery caps
-delayed deltas at 1/15 second. The geographic viewport uses logical points capped at 1920×1280 in either
+rejecting obsolete results. Labels remain native layers above the image.
+Camera recovery caps delayed deltas at 1/15 second. The geographic viewport uses logical points capped at 1920×1280 in either
 orientation (at most 54 z14 tiles), independent of Retina backing scale. Labels retain
 the existing collision checks and 350-label cap.
 
